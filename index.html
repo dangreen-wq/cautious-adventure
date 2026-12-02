@@ -70,7 +70,7 @@
   .wbar div{height:100%;background:var(--accent);border-radius:3px}
   .odds{text-align:center;color:var(--muted);font-size:12px;margin:-2px 0 6px}
   .bk{display:inline-block;vertical-align:middle;margin-right:6px}
-  .av{width:28px;height:28px;display:block}
+  .av{width:28px;height:28px;display:block;border-radius:50%;object-fit:cover}
   .lb .av{width:34px;height:34px}
   .spin{padding:40px;text-align:center;color:var(--muted)}
 </style>
@@ -260,6 +260,43 @@ const BOOKIE_SVG = `<svg class="av" viewBox="0 0 64 64" aria-hidden="true"><circ
 <rect x="33" y="36" width="15" height="3.4" rx="1.7" fill="#7a4a24"/><rect x="38" y="36" width="2" height="3.4" fill="#c9a227"/><rect x="46" y="36" width="2.6" height="3.4" rx="1" fill="#ff7a2f"/>
 <path d="M49 34c2-3-1-5 1.5-8.5M51.5 31c1.5-2-.5-3.5 1-6" stroke="#cfd8d3" stroke-width="1.3" fill="none" stroke-linecap="round" opacity=".8"/></svg>`;
 
+/* ===== Avatars ===== */
+const PUNDIT_SVG = `<svg class="av" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#1f2d4a"/>
+<path d="M8 64c2-14 12-19 24-19s22 5 24 19z" fill="#2b3b5c"/><path d="M26 45l6 10 6-10z" fill="#f4f4f4"/><path d="M30.5 47h3l1 9-2.5 3-2.5-3z" fill="#b3262b"/>
+<path d="M22 46l5 12-3 0-5-10zM42 46l-5 12 3 0 5-10z" fill="#22314f"/>
+<ellipse cx="32" cy="29" rx="11" ry="13" fill="#e2b894"/>
+<path d="M21 27c-1-11 6-15 12-15 7 0 12 4 11 14-1-5-4-8-9-8-6 0-11 2-14 9z" fill="#5b4636"/>
+<ellipse cx="27.5" cy="29" rx="1.4" ry="1.6" fill="#2a2a2a"/><ellipse cx="36.5" cy="29" rx="1.4" ry="1.6" fill="#2a2a2a"/>
+<path d="M28 36.5q4 2.5 8 0" stroke="#8a5a44" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+<rect x="30.6" y="44" width="2.8" height="20" fill="#9aa3ad"/>
+<rect x="27" y="34" width="10" height="13" rx="5" fill="#3a3f45"/>
+<g stroke="#6d757d" stroke-width=".8"><line x1="27.5" y1="37" x2="36.5" y2="37"/><line x1="27.5" y1="40" x2="36.5" y2="40"/><line x1="27.5" y1="43" x2="36.5" y2="43"/><line x1="30" y1="34.5" x2="30" y2="46.5"/><line x1="34" y1="34.5" x2="34" y2="46.5"/></g>
+<rect x="26.5" y="45.5" width="11" height="2.5" rx="1" fill="#c9ced3"/></svg>`;
+// Club-colour badges (original designs, colours only)
+const BADGE = {
+  forest: { bg: '#d6202a', fg: '#fff' },
+  saints: { stripes: ['#d71920', '#ffffff'], fg: '#111' },
+  boro:   { bg: '#d71920', band: '#ffffff', fg: '#d71920' },
+};
+const CLUB = { Gunnar: 'forest', Dan: 'saints', Nick: 'boro' };   // Dan/Nick: 'saints' or 'boro'
+function badgeSvg(name) {
+  const c = BADGE[CLUB[name]], init = esc(name[0] || '?');
+  if (!c) return `<svg class="av" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#2a4334"/><text x="32" y="42" text-anchor="middle" font-size="28" font-weight="800" fill="#eef4ef" font-family="-apple-system,Segoe UI,Roboto,sans-serif">${init}</text></svg>`;
+  let body = '';
+  if (c.stripes) for (let i = 0; i < 8; i++) body += `<rect x="${i*8}" y="0" width="8" height="64" fill="${c.stripes[i%2]}"/>`;
+  else body = `<rect width="64" height="64" fill="${c.bg}"/>` + (c.band ? `<rect y="24" width="64" height="16" fill="${c.band}"/>` : '');
+  const txt = c.stripes ? `<circle cx="32" cy="32" r="14" fill="#fff"/>` : '';
+  return `<svg class="av" viewBox="0 0 64 64"><defs><clipPath id="c-${init}${CLUB[name]}"><circle cx="32" cy="32" r="32"/></clipPath></defs><g clip-path="url(#c-${init}${CLUB[name]})">${body}</g>${txt}<text x="32" y="42" text-anchor="middle" font-size="26" font-weight="800" fill="${c.fg}" font-family="-apple-system,Segoe UI,Roboto,sans-serif">${init}</text></svg>`;
+}
+function avatar(name) {
+  const a = S && Array.isArray(S.avatars) ? S.avatars.find(x => x && x.name === name) : null;
+  const url = a && a.url ? a.url : null;                       // optional image link from the Players list
+  if (url) return `<span class="bk"><img class="av" src="${esc(url)}" alt=""></span>`;
+  if (name === BOOKIE) return `<span class="bk">${BOOKIE_SVG}</span>`;
+  if (name === 'Sutton') return `<span class="bk">${PUNDIT_SVG}</span>`;
+  return `<span class="bk">${badgeSvg(name)}</span>`;
+}
+
 function pois(l, k) { let p = Math.exp(-l); for (let i = 1; i <= k; i++) p *= l / i; return p; }
 function scoreMatrix(lh, la) {
   const m = [];
@@ -302,6 +339,31 @@ function bookiePick(mat) {
   return best;
 }
 
+/* ===== Match bookmaker odds (from the round) to our fixtures ===== */
+const ALIAS = {'man utd':'manchester united','man united':'manchester united','man city':'manchester city','spurs':'tottenham hotspur','tottenham':'tottenham hotspur',
+  'wolves':'wolverhampton wanderers','nottm forest':'nottingham forest','notts forest':'nottingham forest','forest':'nottingham forest','brighton':'brighton and hove albion',
+  'newcastle':'newcastle united','west ham':'west ham united','leeds':'leeds united','sheff utd':'sheffield united','sheffield utd':'sheffield united','sheff wed':'sheffield wednesday',
+  'qpr':'queens park rangers','west brom':'west bromwich albion','wba':'west bromwich albion','boro':'middlesbrough','saints':'southampton','palace':'crystal palace',
+  'villa':'aston villa','wrexham':'wrexham afc','preston':'preston north end','pne':'preston north end','blackburn':'blackburn rovers','birmingham':'birmingham city',
+  'cardiff':'cardiff city','charlton':'charlton athletic','derby':'derby county','lincoln':'lincoln city','norwich':'norwich city','stoke':'stoke city','swansea':'swansea city',
+  'bolton':'bolton wanderers','hull':'hull city','ipswich':'ipswich town','leicester':'leicester city','coventry':'coventry city','luton':'luton town','oxford':'oxford united',
+  'plymouth':'plymouth argyle','bournemouth':'afc bournemouth'};
+const normTeam = s => { s = String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim(); return ALIAS[s] || s; };
+const sameTeam = (a, b) => { a = normTeam(a); b = normTeam(b); return a === b || a.startsWith(b) || b.startsWith(a); };
+function attachOdds(fixtures, events) {
+  if (!Array.isArray(events)) return;
+  for (const f of fixtures) {
+    if (f.oh) continue;
+    const e = events.find(e => sameTeam(e.home_team, f.home) && sameTeam(e.away_team, f.away) && Math.abs(new Date(e.commence_time) - new Date(f.ko)) < 3 * 86400000);
+    const bk = e && (e.bookmakers || [])[0];
+    if (!bk) continue;
+    for (const m of bk.markets || []) {
+      if (m.key === 'h2h') for (const o of m.outcomes) { if (o.name === 'Draw') f.od = o.price; else if (o.name === e.home_team) f.oh = o.price; else if (o.name === e.away_team) f.oa = o.price; }
+      if (m.key === 'totals') for (const o of m.outcomes) if (o.point === 2.5) { if (o.name === 'Over') f.oo = o.price; else if (o.name === 'Under') f.ou = o.price; }
+    }
+  }
+}
+
 /* ===== Live win chances: simulate the rest of the round ===== */
 function poisSample(l) { if (l <= 0) return 0; const L = Math.exp(-l); let k = 0, p = 1; do { k++; p *= Math.random(); } while (p > L); return k - 1; }
 function gameState(f) {
@@ -328,6 +390,7 @@ function winChances(players, fixtures, N = 8000) {
 }
 
 function renderReveal() {
+  attachOdds(S.fixtures, S.odds);
   const players = (S.allPicks || []).map(p => ({ name: p.player, scores: p.scores || {} }));
   players.push({ name: 'Sutton', scores: Object.fromEntries(S.fixtures.map(f => [f.id, isNum(f.sh) && isNum(f.sa) ? [f.sh, f.sa] : null])) });
   const hasModel = S.fixtures.some(f => fitModel(f));
@@ -345,7 +408,7 @@ function renderReveal() {
       const v = pts(pick, r);
       if (m && pick) tot[p.name].ev += expPoints(pick, m.mat);
       if (v !== null) { tot[p.name].pts += v; if (v === POINTS.exact) tot[p.name].exact++; else if (v === POINTS.result) tot[p.name].res++; }
-      return `<tr><td>${p.name === BOOKIE ? '<span class="bk">' + BOOKIE_SVG + '</span>' : ''}${esc(p.name)}</td><td class="r score">${pick ? pick[0] + '–' + pick[1] : '<span class="muted">—</span>'}</td>
+      return `<tr><td>${avatar(p.name)}${esc(p.name)}</td><td class="r score">${pick ? pick[0] + '–' + pick[1] : '<span class="muted">—</span>'}</td>
         <td class="r" style="width:44px">${v === null ? '' : `<span class="pts ${v===POINTS.exact?'p3':v>0?'p1':'p0'}">${v}</span>`}</td></tr>`;
     }).join('');
     const odds = m ? `<div class="odds">H ${Math.round(m.hda[0]*100)}% · D ${Math.round(m.hda[1]*100)}% · A ${Math.round(m.hda[2]*100)}%</div>` : '';
@@ -365,7 +428,7 @@ function renderReveal() {
     ${board.map(([n,t],i) => {
       const w = win[n] ?? 0, evp = hasModel && evMax > 0 ? Math.round(100 * t.ev / evMax) : null;
       return `<tr><td>${i+1}</td>
-        <td>${n === BOOKIE ? '<span class="bk">' + BOOKIE_SVG + '</span>' : ''}<b>${esc(n)}</b><br><span class="muted small">${t.exact} exact · ${t.res} result${evp !== null ? ` · EV ${evp}%` : ''}</span>
+        <td>${avatar(n)}<b>${esc(n)}</b><br><span class="muted small">${t.exact} exact · ${t.res} result${evp !== null ? ` · EV ${evp}%` : ''}</span>
           <div class="wbar"><div style="width:${w.toFixed(1)}%"></div></div><span class="muted small">${w >= 99.95 ? 'Round won' : w < 0.05 ? 'Out of it' : `${w < 1 ? w.toFixed(1) : Math.round(w)}% to win`}</span></td>
         <td class="r big">${t.pts}</td></tr>`; }).join('')}
   </table>${hasModel ? `<div class="muted small" style="margin-top:6px">EV = how good your picks were before kick-off, vs The Bookie's best possible (100%).</div>` : ''}</div>` + cards;
