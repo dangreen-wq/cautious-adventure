@@ -460,12 +460,12 @@ function renderReveal(D = S, ro = false) {
     const wolves = [];
     for (const f of D.fixtures) {
       if (!isNum(f.rh) || !isNum(f.ra)) continue;
-      const hit = people.filter(p => { const k = p.scores[f.id]; return k && k[0] === f.rh && k[1] === f.ra; });
-      if (hit.length === 1) wolves.push(`${avatar(hit[0].name)}<b>${esc(hit[0].name)}</b>&nbsp;· ${esc(f.home)} ${f.rh}–${f.ra} ${esc(f.away)}`);
+      const r = [f.rh, f.ra], hit = people.filter(p => pts(p.scores[f.id], r) === POINTS.exact);
+      if (hit.length === 1 && people.every(p => p === hit[0] || !pts(p.scores[f.id], r))) wolves.push(`${avatar(hit[0].name)}<b>${esc(hit[0].name)}</b>&nbsp;· ${esc(f.home)} ${f.rh}–${f.ra} ${esc(f.away)}`);
     }
     awards = `<div class="card"><div class="meta"><span>Awards${done ? '' : ' so far'}</span><span>${played}/${D.fixtures.length} games</span></div>
       <div class="line"><span>🥄 Wooden spoon</span><b>${spoon} · ${lows} pts</b></div>
-      <div class="line" style="display:block"><span>🐺 Lone wolf <span class="muted small">exact score nobody else got</span></span>
+      <div class="line" style="display:block"><span>🐺 Lone wolf <span class="muted small">3 points while everyone else got 0</span></span>
         ${wolves.length ? wolves.map(w => `<div style="display:flex;align-items:center;gap:6px;margin-top:6px">${w}</div>`).join('') : '<div class="muted" style="margin-top:4px">None yet</div>'}</div></div>`;
   }
   const win = winChances(players, D.fixtures);
@@ -629,8 +629,7 @@ async function renderStats() {
         const v = pts(pk, r); s.games++; s.pts += v;
         if (v === POINTS.exact) {
           s.exact++;
-          const others = w.picks.filter(o => o !== p && o.scores[f.id] && o.scores[f.id][0] === r[0] && o.scores[f.id][1] === r[1]);
-          if (!others.length) s.solo++;
+          if (w.picks.every(o => o === p || !pts(o.scores[f.id], r))) s.solo++;
         } else if (v === POINTS.result) s.res++;
         s.hda[1 - sgn(pk[0], pk[1])]++; s.goals += pk[0] + pk[1];
         const k = pk[0] + '–' + pk[1]; s.scores[k] = (s.scores[k] || 0) + 1;
@@ -710,7 +709,7 @@ async function renderStats() {
       ${row('Best week', s => Math.max(...s.weeks.map(w => w.pts)))}
       ${row('Exact scores', s => `${s.exact} <span class="muted small">${pct(s.exact, s.games)}</span>`)}
       ${row('Right result', s => pct(s.exact + s.res, s.games))}
-      ${row('Exacts nobody else got', s => s.solo)}
+      ${row('🐺 Lone wolves', s => s.solo)}
       ${Object.values(P).some(s => s.vs) ? row('Beat the Bookie', s => s.vs ? `${s.beat}/${s.vs}` : '–') : ''}
       ${row('Home / draw / away picks %', s => `<span class="small" style="white-space:nowrap">${s.hda.map(v => Math.round(100 * v / s.games)).join('/')}</span>`)}
       ${row('Goals a game predicted', s => (s.goals / s.games).toFixed(1))}
