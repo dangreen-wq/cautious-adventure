@@ -370,7 +370,7 @@ function bookiePick(mat) {
 const CODES = {ARS:'Arsenal',AVL:'Aston Villa',BOU:'Bournemouth',BRE:'Brentford',BHA:'Brighton',BUR:'Burnley',CHE:'Chelsea',COV:'Coventry',
   CRY:'Crystal Palace',EVE:'Everton',FUL:'Fulham',HUL:'Hull',IPS:'Ipswich',LEE:'Leeds',LIV:'Liverpool',MCI:'Man City',MUN:'Man Utd',NEW:'Newcastle',
   FOREST:'Nottm Forest',NFO:'Nottm Forest',SUN:'Sunderland',TOT:'Spurs',WHU:'West Ham',WOL:'Wolves',
-  SOU:'Southampton',SAINTS:'Southampton',MID:'Middlesbrough',BORO:'Middlesbrough',LEI:'Leicester',SHU:'Sheff Utd',SHW:'Sheff Wed',WBA:'West Brom',
+  SAINTS:'Southampton',BORO:'Middlesbrough',LEI:'Leicester',SHU:'Sheff Utd',SHW:'Sheff Wed',WBA:'West Brom',
   NOR:'Norwich',WAT:'Watford',MIL:'Millwall',BRC:'Bristol City',BLB:'Blackburn',STO:'Stoke',SWA:'Swansea',QPR:'QPR',PRE:'Preston',POR:'Portsmouth',
   OXF:'Oxford',DER:'Derby',CHA:'Charlton',WRE:'Wrexham',BIR:'Birmingham',LUT:'Luton',PLY:'Plymouth',CAR:'Cardiff'};
 const teamName = t => CODES[String(t || '').trim().toUpperCase()] || t;
@@ -773,7 +773,12 @@ async function sendMsg() {
 /* ===== About ===== */
 function renderAbout() {
   $bar.hidden = true; $sub.textContent = 'How it works';
-  $app.innerHTML = `<div class="card about">
+  const SP = 'https://mandarinandlime.sharepoint.com/sites/TheFootballSheetAppSite';
+  const admin = S && S.player === 'Dan' ? `<div class="card about"><div class="meta"><span>Admin · only you see this</span></div>
+    <div class="line"><a href="${SP}/_layouts/15/Doc.aspx?sourcedoc=%7B965abce5-1c41-4b62-8040-a98882d0ff10%7D&action=view" target="_blank" rel="noopener">How to start a new week</a><span class="muted">guide</span></div>
+    <div class="line"><a href="${SP}/Lists/Fixtures/New%20week.aspx" target="_blank" rel="noopener">Fixtures · New week view</a><span class="muted">paste games</span></div>
+    <div class="line"><a href="${SP}/Lists/Rounds/AllItems.aspx" target="_blank" rel="noopener">Rounds</a><span class="muted">open / close weeks</span></div></div>` : '';
+  $app.innerHTML = admin + `<div class="card about">
     <p>Each week Dan sets ten games: Premier League from Friday to Sunday, topped up with Saints or Boro. You predict the score of every one.</p>
     <p><b>Your link is your login.</b> Save it to your Home Screen (Share → Add to Home Screen) and keep it to yourself: anyone with it can pick as you.</p>
     <h3>Picking</h3>
