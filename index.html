@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Football Sheet">
+<meta name="theme-color" content="#0e1a14">
+<title>The Grand Old Football Sheet</title>
+<style>
+  :root{
+    --bg:#0e1a14; --card:#16261d; --card2:#1d3226; --line:#2a4334;
+    --text:#eef4ef; --muted:#93a89a; --accent:#5fd68a; --accent-ink:#06210f;
+    --warn:#f2c14e; --bad:#e56b6b; --exact:#5fd68a; --res:#f2c14e;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font:16px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
+  body{padding:env(safe-area-inset-top) 0 calc(96px + env(safe-area-inset-bottom))}
+  header{padding:18px 16px 8px}
+  h1{font-size:20px;margin:0}
+  .sub{color:var(--muted);font-size:14px;margin-top:4px}
+  main{padding:0 12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
+  .meta{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin-bottom:8px}
+  .tag{background:var(--card2);border-radius:6px;padding:1px 6px;font-size:12px}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0}
+  .team{font-weight:600;font-size:17px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .stepper{display:flex;align-items:center;gap:6px}
+  .stepper button{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);
+    background:var(--card2);color:var(--text);font-size:24px;line-height:1}
+  .stepper button:active{background:var(--line)}
+  .num{width:40px;text-align:center;font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+  .num.empty{color:var(--muted)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .chip{border:1px solid var(--line);background:transparent;color:var(--text);border-radius:999px;
+    padding:6px 11px;font-size:14px;font-variant-numeric:tabular-nums}
+  .chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+  .bar{position:fixed;left:0;right:0;bottom:0;padding:12px 12px calc(12px + env(safe-area-inset-bottom));
+    background:linear-gradient(transparent,var(--bg) 30%)}
+  .btn{display:block;width:100%;border:0;border-radius:14px;padding:16px;font-size:17px;font-weight:700;
+    background:var(--accent);color:var(--accent-ink)}
+  .btn:disabled{background:var(--card2);color:var(--muted)}
+  .btn.ghost{background:var(--card2);color:var(--text);border:1px solid var(--line)}
+  .line{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--line)}
+  .line:first-child{border-top:0}
+  .score{font-weight:700;font-variant-numeric:tabular-nums}
+  .notice{background:var(--card2);border-radius:12px;padding:12px;margin:10px 0;color:var(--text)}
+  .notice.warn{border-left:4px solid var(--warn)}
+  .notice.ok{border-left:4px solid var(--accent)}
+  .notice.bad{border-left:4px solid var(--bad)}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  td{padding:6px 2px;border-top:1px solid var(--line)}
+  tr:first-child td{border-top:0}
+  td.r{text-align:right}
+  .pts{display:inline-block;min-width:26px;text-align:center;border-radius:6px;padding:1px 5px;font-size:13px;font-weight:700}
+  .p3{background:var(--exact);color:var(--accent-ink)}
+  .p1{background:var(--res);color:#2a1f00}
+  .p0{background:var(--card2);color:var(--muted)}
+  .result{display:flex;align-items:center;justify-content:center;gap:10px;margin:4px 0 8px;
+    padding:8px;border-radius:10px;background:var(--card2);font-size:20px;font-weight:800}
+  .result small{font-size:12px;font-weight:500;color:var(--muted)}
+  .lb td:first-child{width:28px;color:var(--muted)}
+  .big{font-size:20px;font-weight:800}
+  .muted{color:var(--muted)}
+  .spin{padding:40px;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>The Grand Old Football Sheet</h1>
+  <div class="sub" id="sub">&nbsp;</div>
+</header>
+<main id="app"><div class="spin">Loading…</div></main>
+<div class="bar" id="bar" hidden></div>
+
+<script>
+/* ===== Settings ===== */
+const API_URL = 'https://default8174b84522944384b3acb967030bc2.b5.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/17/workflows/eed5994348da46678aefd1c71d35b4ee/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=8fIaSK1ZYQ9CeE4JEEDsawWoER5j6eFyDomUdxvcLcQ';   // from the "When an HTTP request is received" trigger
+const POINTS  = { result: 1, exact: 3 };             // change here for next season
+const LOCK_MINUTES = 60;                              // must match the flow
+const QUICK = [[1,0],[2,0],[2,1],[1,1],[0,0],[0,1],[0,2],[1,2]];
+
+/* ===== Token ===== */
+const qs = new URLSearchParams(location.search);
+const DEMO = qs.get('demo');
+let token = qs.get('t');
+try { if (token) localStorage.setItem('tgf_t', token); else token = localStorage.getItem('tgf_t'); } catch(e){}
+
+/* ===== State ===== */
+let S = null;          // server state
+let draft = {};        // {fixtureId: [h,a]}
+let editing = false;
+let resultEdit = null; // {id,h,a}
+let busy = false;
+let refreshTimer = null;
+
+const $app = document.getElementById('app'), $bar = document.getElementById('bar'), $sub = document.getElementById('sub');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = iso => new Date(iso).toLocaleString(undefined,{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const fmtT = iso => new Date(iso).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
+const isNum = v => typeof v === 'number' && !isNaN(v);
+
+/* ===== API ===== */
+async function api(action, extra = {}) {
+  if (DEMO) return mockApi(action, extra);
+  const r = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },   // "simple" request: no CORS preflight
+    body: JSON.stringify({ token, action, ...extra })
+  });
+  let j = {}; try { j = await r.json(); } catch(e){}
+  if (!r.ok) { const e = new Error(j.error || ('HTTP ' + r.status)); e.code = r.status; throw e; }
+  return j;
+}
+
+async function load() {
+  if (!token && !DEMO) { showError('This link is missing its player code. Use the personal link you were sent.'); return; }
+  try {
+    S = await api('state');
+    if (S.mine && !editing) draft = clone(S.mine);
+    render();
+  } catch (e) {
+    showError(e.code === 403 ? 'This link isn\'t recognised. Ask Dan for your personal link.' : 'Couldn\'t reach the server (' + esc(e.message) + '). Pull down to retry.');
+  }
+}
+const clone = o => JSON.parse(JSON.stringify(o || {}));
+
+function showError(msg){ $sub.textContent=''; $bar.hidden=true; $app.innerHTML = `<div class="notice bad">${msg}</div><button class="btn ghost" onclick="load()">Try again</button>`; }
+
+/* ===== Points ===== */
+function pts(p, r) {
+  if (!p || !r || !isNum(p[0]) || !isNum(p[1]) || !isNum(r[0]) || !isNum(r[1])) return null;
+  if (p[0] === r[0] && p[1] === r[1]) return POINTS.exact;
+  return Math.sign(p[0]-p[1]) === Math.sign(r[0]-r[1]) ? POINTS.result : 0;
+}
+
+/* ===== Render ===== */
+function render() {
+  clearInterval(refreshTimer); refreshTimer = null;
+  if (S.status === 'noround') {
+    $sub.textContent = 'Hi ' + S.player;
+    $app.innerHTML = '<div class="notice">No round is open yet. Check back once the games are set.</div>';
+    $bar.hidden = true; return;
+  }
+  const ko = S.firstKickOff ? fmt(S.firstKickOff) : '';
+  $sub.textContent = `Round ${S.round} · ${S.player} · first kick-off ${ko}`;
+  if (S.revealed) return renderReveal();
+  if (S.mine && !editing) return renderSubmitted();
+  renderPicker();
+}
+
+function renderPicker() {
+  const fx = S.fixtures;
+  let html = '';
+  if (editing) html += `<div class="notice warn">Editing your picks. Your lock time doesn't change: ${lockText()}</div>`;
+  else html += `<div class="notice">Pick all ${fx.length} scores, then submit. You can fix typos for ${LOCK_MINUTES} minutes after submitting.</div>`;
+  for (const f of fx) {
+    const d = draft[f.id] || [null,null];
+    html += `<div class="card">
+      <div class="meta"><span>${esc(fmt(f.ko))}</span>${f.comp ? `<span class="tag">${esc(f.comp)}</span>` : ''}</div>
+      ${stepRow(f.id, 0, f.home, d[0])}
+      ${stepRow(f.id, 1, f.away, d[1])}
+      <div class="chips">${QUICK.map(q => `<button class="chip ${d[0]===q[0]&&d[1]===q[1]?'on':''}" onclick="quick(${f.id},${q[0]},${q[1]})">${q[0]}-${q[1]}</button>`).join('')}</div>
+    </div>`;
+  }
+  if (editing) html += `<button class="btn ghost" style="margin:8px 0 16px" onclick="cancelEdit()">Cancel edit</button>`;
+  $app.innerHTML = html;
+  const done = fx.filter(f => draft[f.id] && isNum(draft[f.id][0]) && isNum(draft[f.id][1])).length;
+  $bar.hidden = false;
+  $bar.innerHTML = `<button class="btn" ${done < fx.length || busy ? 'disabled' : ''} onclick="submitPicks()">${busy ? 'Saving…' : done < fx.length ? `Submit picks (${done}/${fx.length})` : (editing ? 'Save changes' : 'Submit picks')}</button>`;
+}
+
+function stepRow(id, side, name, v) {
+  return `<div class="row"><div class="team">${esc(name)}</div>
+    <div class="stepper">
+      <button aria-label="minus" onclick="step(${id},${side},-1)">−</button>
+      <div class="num ${isNum(v)?'':'empty'}">${isNum(v) ? v : '·'}</div>
+      <button aria-label="plus" onclick="step(${id},${side},1)">+</button>
+    </div></div>`;
+}
+
+function step(id, side, delta) {
+  const d = draft[id] || [null,null];
+  const cur = isNum(d[side]) ? d[side] : (delta > 0 ? -1 : 1);
+  d[side] = Math.max(0, Math.min(9, cur + delta));
+  draft[id] = d; renderPicker();
+}
+function quick(id, h, a) { draft[id] = [h,a]; renderPicker(); }
+function cancelEdit(){ editing = false; draft = clone(S.mine); render(); }
+
+function lockAt() {
+  if (!S.myFirstSubmitted) return null;
+  const l = new Date(new Date(S.myFirstSubmitted).getTime() + LOCK_MINUTES*60000);
+  const k = S.firstKickOff ? new Date(S.firstKickOff) : l;
+  return l < k ? l : k;
+}
+function lockText() {
+  const l = lockAt(); if (!l) return '';
+  const mins = Math.ceil((l - Date.now())/60000);
+  return mins > 0 ? `locks at ${fmtT(l.toISOString())} (${mins} min)` : 'locked';
+}
+
+async function submitPicks() {
+  if (busy) return; busy = true; renderPicker();
+  try {
+    await api('submit', { scores: draft });
+    editing = false; busy = false;
+    await load();
+  } catch (e) {
+    busy = false;
+    if (e.code === 409) { editing = false; await load(); alert('Picks are locked now, so that change wasn\'t saved.'); }
+    else { renderPicker(); alert('Didn\'t save: ' + e.message + '. Try again.'); }
+  }
+}
+
+function renderSubmitted() {
+  const locked = S.locked;
+  let html = locked
+    ? `<div class="notice ok">Your picks are locked in.</div>`
+    : `<div class="notice ok">Picks saved. You can still fix typos — ${lockText()}.</div>`;
+  const waiting = Math.max(0, (S.playerCount || 0) - (S.submitted || []).length);
+  html += `<div class="notice">Picked so far: <b>${esc((S.submitted||[]).join(', ') || '—')}</b>${waiting ? ` · waiting on ${waiting} more` : ''}.<br>
+    <span class="muted">Everyone's picks appear here ${LOCK_MINUTES} minutes after the last person submits, or at first kick-off.</span></div>`;
+  html += `<div class="card">`;
+  for (const f of S.fixtures) {
+    const p = S.mine[f.id] || [];
+    html += `<div class="line"><span>${esc(f.home)} <span class="muted">v</span> ${esc(f.away)}</span><span class="score">${p[0] ?? '·'}–${p[1] ?? '·'}</span></div>`;
+  }
+  html += `</div>`;
+  $app.innerHTML = html;
+  $bar.hidden = false;
+  $bar.innerHTML = locked
+    ? `<button class="btn ghost" onclick="load()">Refresh</button>`
+    : `<button class="btn ghost" onclick="startEdit()">Edit picks</button>`;
+  refreshTimer = setInterval(load, 60000);
+}
+function startEdit(){ editing = true; draft = clone(S.mine); renderPicker(); window.scrollTo(0,0); }
+
+function renderReveal() {
+  const players = (S.allPicks || []).map(p => ({ name: p.player, scores: p.scores || {} }));
+  players.push({ name: 'Sutton', scores: Object.fromEntries(S.fixtures.map(f => [f.id, isNum(f.sh) && isNum(f.sa) ? [f.sh, f.sa] : null])) });
+  const tot = {}; players.forEach(p => tot[p.name] = { pts: 0, exact: 0, res: 0 });
+  let played = 0;
+  const cards = S.fixtures.map(f => {
+    const r = isNum(f.rh) && isNum(f.ra) ? [f.rh, f.ra] : null;
+    if (r) played++;
+    const rows = players.map(p => {
+      const pick = p.scores[f.id];
+      const v = pts(pick, r);
+      if (v !== null) { tot[p.name].pts += v; if (v === POINTS.exact) tot[p.name].exact++; else if (v === POINTS.result) tot[p.name].res++; }
+      return `<tr><td>${esc(p.name)}</td><td class="r score">${pick ? pick[0] + '–' + pick[1] : '<span class="muted">—</span>'}</td>
+        <td class="r" style="width:44px">${v === null ? '' : `<span class="pts ${v===POINTS.exact?'p3':v>0?'p1':'p0'}">${v}</span>`}</td></tr>`;
+    }).join('');
+    const editingThis = resultEdit && resultEdit.id === f.id;
+    const resultBox = editingThis
+      ? `${stepRowR(0, f.home, resultEdit.h)}${stepRowR(1, f.away, resultEdit.a)}
+         <div class="row"><button class="btn ghost" style="flex:1" onclick="resultEdit=null;renderReveal()">Cancel</button>
+         <button class="btn" style="flex:1" onclick="saveResult()">${busy?'Saving…':'Save score'}</button></div>`
+      : `<div class="result" onclick="editResult(${f.id})">${esc(f.home)} <span>${r ? r[0] + '–' + r[1] : '<small>tap to add score</small>'}</span> ${esc(f.away)}</div>`;
+    return `<div class="card"><div class="meta"><span>${esc(fmt(f.ko))}</span>${f.comp ? `<span class="tag">${esc(f.comp)}</span>` : ''}</div>
+      ${resultBox}<table>${rows}</table></div>`;
+  }).join('');
+  const board = Object.entries(tot).sort((a,b) => b[1].pts - a[1].pts || b[1].exact - a[1].exact);
+  let html = `<div class="card lb"><div class="meta"><span>Leaderboard · ${played}/${S.fixtures.length} games scored</span><span>${POINTS.exact} exact · ${POINTS.result} result</span></div><table>
+    ${board.map(([n,t],i) => `<tr><td>${i+1}</td><td><b>${esc(n)}</b> <span class="muted">${t.exact} exact · ${t.res} result</span></td><td class="r big">${t.pts}</td></tr>`).join('')}
+  </table></div>` + cards;
+  $app.innerHTML = html;
+  $bar.hidden = false;
+  $bar.innerHTML = `<button class="btn ghost" onclick="load()">Refresh · auto every minute</button>`;
+  if (!resultEdit) refreshTimer = setInterval(load, 60000);
+}
+function stepRowR(side, name, v) {
+  return `<div class="row"><div class="team">${esc(name)}</div><div class="stepper">
+    <button onclick="stepR(${side},-1)">−</button><div class="num">${v}</div><button onclick="stepR(${side},1)">+</button></div></div>`;
+}
+function editResult(id) {
+  const f = S.fixtures.find(x => x.id === id);
+  resultEdit = { id, h: isNum(f.rh) ? f.rh : 0, a: isNum(f.ra) ? f.ra : 0 };
+  clearInterval(refreshTimer); renderReveal();
+}
+function stepR(side, d) { const k = side ? 'a' : 'h'; resultEdit[k] = Math.max(0, Math.min(15, resultEdit[k] + d)); renderReveal(); }
+async function saveResult() {
+  if (busy) return; busy = true; renderReveal();
+  try { await api('result', { fixtureId: resultEdit.id, h: resultEdit.h, a: resultEdit.a }); resultEdit = null; }
+  catch (e) { alert('Didn\'t save: ' + e.message); }
+  busy = false; await load();
+}
+
+/* ===== Demo mode (?demo=pick | submitted | reveal) — no server needed ===== */
+const MOCK = (() => {
+  const t = Date.now(), h = 3600000;
+  const g = [['Arsenal','Chelsea','PL'],['Liverpool','Everton','PL'],['Man City','Brighton','PL'],['Newcastle','Aston Villa','PL'],
+    ['Spurs','West Ham','PL'],['Fulham','Brentford','PL'],['Wolves','Bournemouth','PL'],['Crystal Palace','Nottm Forest','PL'],
+    ['Man Utd','Leeds','PL'],['Southampton','Middlesbrough','Champ']];
+  const fixtures = g.map((x,i) => ({ id: 101+i, home:x[0], away:x[1], comp:x[2], ko:new Date(t + (DEMO==='reveal'?-2:20)*h + i*h).toISOString(),
+    sh:[2,1,3,1,1,1,0,1,2,1][i], sa:[1,1,0,1,2,1,1,0,2,0][i], rh:i<6?[2,0,3,2,0,1][i]:null, ra:i<6?[1,0,1,2,2,1][i]:null }));
+  const pick = arr => Object.fromEntries(fixtures.map((f,i) => [f.id, arr[i]]));
+  return {
+    fixtures,
+    mine: pick([[2,1],[1,0],[2,0],[1,1],[1,2],[1,1],[1,1],[2,1],[1,1],[2,0]]),
+    others: [{ player:'Gunnar', scores: pick([[1,1],[2,1],[3,1],[2,2],[0,2],[2,1],[0,0],[1,0],[1,2],[1,1]]) },
+             { player:'Nick',   scores: pick([[2,0],[0,0],[2,0],[1,0],[1,1],[1,1],[1,2],[1,1],[2,1],[0,1]]) }],
+    submittedAt: DEMO === 'submitted' ? new Date(t - 20*60000).toISOString() : null
+  };
+})();
+async function mockApi(action, x) {
+  await new Promise(r => setTimeout(r, 250));
+  const rev = DEMO === 'reveal';
+  if (action === 'submit') { MOCK.mine = x.scores; MOCK.submittedAt = MOCK.submittedAt || new Date().toISOString(); MOCK.hasMine = true; return { ok: true }; }
+  if (action === 'result') { const f = MOCK.fixtures.find(f => f.id === x.fixtureId); f.rh = x.h; f.ra = x.a; return { ok: true }; }
+  const hasMine = rev || DEMO === 'submitted' || MOCK.hasMine;
+  return {
+    status: 'ok', player: 'Dan', round: 15, playerCount: 3, revealed: rev,
+    firstKickOff: MOCK.fixtures[0].ko,
+    mine: hasMine ? MOCK.mine : null, myFirstSubmitted: hasMine ? (MOCK.submittedAt || new Date(Date.now()-3*3600000).toISOString()) : null,
+    locked: rev, submitted: hasMine ? ['Dan','Gunnar'] : ['Gunnar'],
+    fixtures: rev ? MOCK.fixtures : MOCK.fixtures.map(({id,home,away,comp,ko}) => ({id,home,away,comp,ko})),
+    allPicks: rev ? [{ player:'Dan', scores: MOCK.mine }, ...MOCK.others] : []
+  };
+}
+
+load();
+</script>
+</body>
+</html>
