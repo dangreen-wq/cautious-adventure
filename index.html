@@ -5,19 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Football Sheet">
-<meta name="theme-color" content="#0e1a14">
+<meta name="theme-color" content="#f3f4f1">
 <title>The Grand Old Football Sheet</title>
 <style>
   :root{
-    --bg:#0e1a14; --card:#16261d; --card2:#1d3226; --line:#2a4334;
-    --text:#eef4ef; --muted:#93a89a; --accent:#5fd68a; --accent-ink:#06210f;
-    --warn:#f2c14e; --bad:#e56b6b; --exact:#5fd68a; --res:#f2c14e;
+    --bg:#f3f4f1; --card:#ffffff; --card2:#eceeea; --line:#cfd5d0;
+    --text:#0f1712; --muted:#47524b; --accent:#17703a; --accent-ink:#ffffff;
+    --warn:#9a6200; --bad:#b3261e; --exact:#17703a; --res:#e3a400;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;background:var(--bg);color:var(--text);
-    font:16px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
+    font:17px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
   body{padding:env(safe-area-inset-top) 0 calc(96px + env(safe-area-inset-bottom))}
   header{padding:18px 16px 8px}
   h1{font-size:20px;margin:0}
@@ -57,7 +57,7 @@
   td.r{text-align:right}
   .pts{display:inline-block;min-width:26px;text-align:center;border-radius:6px;padding:1px 5px;font-size:13px;font-weight:700}
   .p3{background:var(--exact);color:var(--accent-ink)}
-  .p1{background:var(--res);color:#2a1f00}
+  .p1{background:var(--res);color:#1d1500}
   .p0{background:var(--card2);color:var(--muted)}
   .result{display:flex;align-items:center;justify-content:center;gap:10px;margin:4px 0 8px;
     padding:8px;border-radius:10px;background:var(--card2);font-size:20px;font-weight:800}
@@ -72,6 +72,14 @@
   .bk{display:inline-block;vertical-align:middle;margin-right:6px}
   .av{width:28px;height:28px;display:block;border-radius:50%;object-fit:cover}
   .lb .av{width:34px;height:34px}
+  .tabs{display:flex;gap:6px;padding:4px 12px 2px}
+  .tabs a{flex:1;text-align:center;padding:9px 0;border-radius:10px;background:var(--card2);color:var(--text);text-decoration:none;font-weight:600;font-size:15px;border:1px solid var(--line)}
+  .tabs a.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  .about p{margin:0 0 10px}
+  .about h3{margin:14px 0 6px;font-size:17px}
+  .wk{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
+  .wk:first-child{border-top:0}
+  .card{box-shadow:0 1px 2px rgba(0,0,0,.05)}
   .spin{padding:40px;text-align:center;color:var(--muted)}
 </style>
 </head>
@@ -80,6 +88,7 @@
   <h1>The Grand Old Football Sheet</h1>
   <div class="sub" id="sub">&nbsp;</div>
 </header>
+<nav class="tabs" id="tabs"><a href="#week" data-v="week">This week</a><a href="#season" data-v="season">Season</a><a href="#about" data-v="about">About</a></nav>
 <main id="app"><div class="spin">Loading…</div></main>
 <div class="bar" id="bar" hidden></div>
 
@@ -103,6 +112,10 @@ let editing = false;
 let resultEdit = null; // {id,h,a}
 let busy = false;
 let refreshTimer = null;
+let VIEW = (location.hash || '#week').slice(1) || 'week';
+let SEASON = null, bookieSent = false;
+window.addEventListener('hashchange', () => { VIEW = location.hash.slice(1) || 'week'; resultEdit = null; if (S) render(); window.scrollTo(0, 0); });
+function setTabs() { document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.v === VIEW || (a.dataset.v === 'season' && VIEW.startsWith('round-')))); }
 
 const $app = document.getElementById('app'), $bar = document.getElementById('bar'), $sub = document.getElementById('sub');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -147,6 +160,10 @@ function pts(p, r) {
 /* ===== Render ===== */
 function render() {
   clearInterval(refreshTimer); refreshTimer = null;
+  setTabs();
+  if (VIEW === 'about') return renderAbout();
+  if (VIEW === 'season') return renderSeason();
+  if (VIEW.startsWith('round-')) return renderPast(+VIEW.slice(6));
   if (S.status === 'noround') {
     $sub.textContent = 'Hi ' + S.player;
     $app.innerHTML = '<div class="notice">No round is open yet. Check back once the games are set.</div>';
@@ -389,16 +406,16 @@ function winChances(players, fixtures, N = 8000) {
   return Object.fromEntries(Object.entries(wins).map(([k, v]) => [k, 100 * v / N]));
 }
 
-function renderReveal() {
-  attachOdds(S.fixtures, S.odds);
-  const players = (S.allPicks || []).map(p => ({ name: p.player, scores: p.scores || {} }));
-  players.push({ name: 'Sutton', scores: Object.fromEntries(S.fixtures.map(f => [f.id, isNum(f.sh) && isNum(f.sa) ? [f.sh, f.sa] : null])) });
-  const hasModel = S.fixtures.some(f => fitModel(f));
-  if (hasModel) players.push({ name: BOOKIE, scores: Object.fromEntries(S.fixtures.map(f => { const m = fitModel(f); return [f.id, m ? bookiePick(m.mat) : null]; })) });
+function renderReveal(D = S, ro = false) {
+  attachOdds(D.fixtures, D.odds);
+  const players = (D.allPicks || []).map(p => ({ name: p.player, scores: p.scores || {} }));
+  players.push({ name: 'Sutton', scores: Object.fromEntries(D.fixtures.map(f => [f.id, isNum(f.sh) && isNum(f.sa) ? [f.sh, f.sa] : null])) });
+  const hasModel = D.fixtures.some(f => fitModel(f));
+  if (hasModel) players.push({ name: BOOKIE, scores: Object.fromEntries(D.fixtures.map(f => { const m = fitModel(f); return [f.id, m ? bookiePick(m.mat) : null]; })) });
 
   const tot = {}; players.forEach(p => tot[p.name] = { pts: 0, exact: 0, res: 0, ev: 0 });
   let played = 0, evMax = 0;
-  const cards = S.fixtures.map(f => {
+  const cards = D.fixtures.map(f => {
     const r = isNum(f.rh) && isNum(f.ra) ? [f.rh, f.ra] : null;
     if (r) played++;
     const m = fitModel(f);
@@ -413,7 +430,9 @@ function renderReveal() {
     }).join('');
     const odds = m ? `<div class="odds">H ${Math.round(m.hda[0]*100)}% · D ${Math.round(m.hda[1]*100)}% · A ${Math.round(m.hda[2]*100)}%</div>` : '';
     const editingThis = resultEdit && resultEdit.id === f.id;
-    const resultBox = editingThis
+    const resultBox = ro
+      ? `<div class="result">${esc(f.home)} <span>${r ? r[0] + '–' + r[1] : '<small>no score</small>'}</span> ${esc(f.away)}</div>`
+      : editingThis
       ? `${stepRowR(0, f.home, resultEdit.h)}${stepRowR(1, f.away, resultEdit.a)}
          <div class="row"><button class="btn ghost" style="flex:1" onclick="resultEdit=null;renderReveal()">Cancel</button>
          <button class="btn" style="flex:1" onclick="saveResult()">${busy?'Saving…':'Save score'}</button></div>`
@@ -422,9 +441,9 @@ function renderReveal() {
       ${resultBox}${odds}<table>${rows}</table></div>`;
   }).join('');
 
-  const win = winChances(players, S.fixtures);
+  const win = winChances(players, D.fixtures);
   const board = Object.entries(tot).sort((a,b) => b[1].pts - a[1].pts || b[1].exact - a[1].exact);
-  let html = `<div class="card lb"><div class="meta"><span>Leaderboard · ${played}/${S.fixtures.length} games scored</span><span>${POINTS.exact} exact · ${POINTS.result} result</span></div><table>
+  let html = `<div class="card lb"><div class="meta"><span>Leaderboard · ${played}/${D.fixtures.length} games scored</span><span>${POINTS.exact} exact · ${POINTS.result} result</span></div><table>
     ${board.map(([n,t],i) => {
       const w = win[n] ?? 0, evp = hasModel && evMax > 0 ? Math.round(100 * t.ev / evMax) : null;
       return `<tr><td>${i+1}</td>
@@ -432,10 +451,14 @@ function renderReveal() {
           <div class="wbar"><div style="width:${w.toFixed(1)}%"></div></div><span class="muted small">${w >= 99.95 ? 'Round won' : w < 0.05 ? 'Out of it' : `${w < 1 ? w.toFixed(1) : Math.round(w)}% to win`}</span></td>
         <td class="r big">${t.pts}</td></tr>`; }).join('')}
   </table>${hasModel ? `<div class="muted small" style="margin-top:6px">EV = how good your picks were before kick-off, vs The Bookie's best possible (100%).</div>` : ''}</div>` + cards;
-  $app.innerHTML = html;
+  $app.innerHTML = (ro ? `<a class="muted" href="#season">‹ Back to season</a>` : '') + html;
+  if (ro) { $bar.hidden = true; return; }
   $bar.hidden = false;
   $bar.innerHTML = `<button class="btn ghost" onclick="load()">Refresh · auto every minute</button>`;
   if (!resultEdit) refreshTimer = setInterval(load, 60000);
+  // Store the Bookie's picks once, so the season page can show who beat him
+  const bk = players.find(p => p.name === BOOKIE);
+  if (bk && !bookieSent && !DEMO) { bookieSent = true; api('bookie', { scores: bk.scores }).catch(() => { bookieSent = false; }); }
 }
 function stepRowR(side, name, v) {
   return `<div class="row"><div class="team">${esc(name)}</div><div class="stepper">
@@ -452,6 +475,84 @@ async function saveResult() {
   try { await api('result', { fixtureId: resultEdit.id, h: resultEdit.h, a: resultEdit.a }); resultEdit = null; }
   catch (e) { alert('Didn\'t save: ' + e.message); }
   busy = false; await load();
+}
+
+
+/* ===== Season ===== */
+function seasonWeeks(D) {
+  return (D.rounds || []).map(r => {
+    const fx = (D.fixtures || []).filter(f => f.round === r.no);
+    const picks = (D.picks || []).filter(p => p.round === r.no).map(p => ({ name: p.player, scores: p.scores || {} }));
+    picks.push({ name: 'Sutton', scores: Object.fromEntries(fx.map(f => [f.id, isNum(f.sh) && isNum(f.sa) ? [f.sh, f.sa] : null])) });
+    const score = sc => { let t = 0, e = 0, rr = 0; for (const f of fx) { const res = isNum(f.rh) && isNum(f.ra) ? [f.rh, f.ra] : null; const v = pts(sc[f.id], res); if (v !== null) { t += v; if (v === POINTS.exact) e++; else if (v === POINTS.result) rr++; } } return { pts: t, exact: e, res: rr }; };
+    const res = picks.map(p => ({ name: p.name, ...score(p.scores) }));
+    const best = Math.max(0, ...res.map(x => x.pts));
+    const top = res.filter(x => best > 0 && x.pts === best);
+    res.forEach(x => x.won = top.includes(x) ? 1 / top.length : 0);   // tied weeks split the win
+    const bookie = r.bookie ? score(r.bookie).pts : null;
+    return { no: r.no, title: r.title, fx, picks, res, bookie, bookiePicks: r.bookie };
+  });
+}
+function fmtWins(w) {
+  const whole = Math.floor(w + 1e-9), frac = w - whole;
+  const F = [[0.25,'¼'],[1/3,'⅓'],[0.5,'½'],[2/3,'⅔'],[0.75,'¾']].find(([v]) => Math.abs(frac - v) < 0.01);
+  if (frac < 0.01) return String(whole);
+  return F ? (whole ? whole : '') + F[1] : w.toFixed(2).replace(/0+$/, '');
+}
+async function renderSeason() {
+  $bar.hidden = true; $sub.textContent = 'Season so far';
+  if (!SEASON) {
+    $app.innerHTML = '<div class="spin">Loading the season…</div>';
+    try { SEASON = await api('season'); } catch (e) { $app.innerHTML = `<div class="notice bad">Couldn't load the season (${esc(e.message)}).</div>`; return; }
+    if (VIEW !== 'season') return;
+  }
+  const weeks = seasonWeeks(SEASON);
+  if (!weeks.length) { $app.innerHTML = '<div class="notice">No finished rounds yet. Rounds appear here once Dan closes them.</div>'; return; }
+  const T = {};
+  for (const w of weeks) for (const x of w.res) {
+    const t = T[x.name] || (T[x.name] = { wins: 0, pts: 0, exact: 0, res: 0, beat: 0, vs: 0 });
+    t.pts += x.pts; t.exact += x.exact; t.res += x.res; t.wins += x.won;
+    if (w.bookie !== null) { t.vs++; if (x.pts > w.bookie) t.beat++; }
+  }
+  const table = Object.entries(T).sort((a, b) => b[1].wins - a[1].wins || b[1].pts - a[1].pts || b[1].exact - a[1].exact);
+  let html = `<div class="card lb"><div class="meta"><span>Standings · ${weeks.length} round${weeks.length > 1 ? 's' : ''}</span><span>wins, then points, then exact scores</span></div><table>
+    <tr><td></td><td class="muted small">Player</td><td class="r muted small">Wins</td><td class="r muted small">Pts</td></tr>
+    ${table.map(([n, t], i) => `<tr><td>${i + 1}</td><td>${avatar(n)}<b>${esc(n)}</b><br><span class="muted small">${t.exact} exact · ${t.res} result${t.vs ? ` · beat the Bookie ${t.beat}/${t.vs}` : ''}</span></td>
+      <td class="r big">${fmtWins(t.wins)}</td><td class="r big">${t.pts}</td></tr>`).join('')}
+  </table></div>
+  <div class="card"><div class="meta"><span>Previous rounds</span><span>tap to open</span></div>
+    ${weeks.map(w => { const win = w.res.filter(x => x.won); const top = win.length ? win[0].pts : 0;
+      return `<div class="wk" onclick="location.hash='round-${w.no}'"><div><b>${esc(w.title || 'Round ' + w.no)}</b><br><span class="muted small">${win.length ? esc(win.map(x => x.name).join(' & ')) + ' · ' + top + ' pts' : 'No scores'}${w.bookie !== null ? ` · Bookie ${w.bookie}` : ''}</span></div><span class="muted">›</span></div>`; }).join('')}
+  </div>`;
+  $app.innerHTML = html;
+}
+async function renderPast(no) {
+  if (!SEASON) { VIEW = 'season'; await renderSeason(); if (location.hash.slice(1) !== 'round-' + no) return; VIEW = 'round-' + no; }
+  const w = seasonWeeks(SEASON).find(x => x.no === no);
+  if (!w) { $app.innerHTML = '<div class="notice">That round isn\'t available.</div>'; return; }
+  $sub.textContent = `${w.title || 'Round ' + no} · final`;
+  const allPicks = w.picks.filter(p => p.name !== 'Sutton').map(p => ({ player: p.name, scores: p.scores }));
+  if (w.bookiePicks) allPicks.push({ player: BOOKIE, scores: w.bookiePicks });
+  renderReveal({ fixtures: w.fx.map(f => ({ ...f })), allPicks, odds: [] }, true);
+}
+
+/* ===== About ===== */
+function renderAbout() {
+  $bar.hidden = true; $sub.textContent = 'How it works';
+  $app.innerHTML = `<div class="card about">
+    <p>Each week Dan sets ten games: Premier League from Friday to Sunday, topped up with Saints or Boro. You predict the score of every one.</p>
+    <p><b>Your link is your login.</b> Save it to your Home Screen (Share → Add to Home Screen) and keep it to yourself: anyone with it can pick as you.</p>
+    <h3>Picking</h3>
+    <p>Use the − and + buttons or the quick scores, then tap <b>Submit</b>. You've got 60 minutes to fix typos, then your picks lock.</p>
+    <p>Nobody, Dan included, can see anyone else's picks until everyone has picked and the hour is up, or the first game kicks off, whichever comes first.</p>
+    <h3>Scoring</h3>
+    <p><b>3 points</b> for the exact score, <b>1 point</b> for the right result. Most points wins the week; if the top score is tied, the win is shared (two-way tie = half a win each). The season table ranks weekly wins first, then points, then exact scores.</p>
+    <h3>The reveal</h3>
+    <p>Everyone's picks appear together, along with Chris Sutton's from BBC Sport and <b>The Bookie's</b>. The Bookie picks whatever the betting odds say is the best bet for each game.</p>
+    <p><b>EV %</b> shows how good your picks were before a ball was kicked: 100% means as good as the Bookie's. <b>% to win</b> is your live chance of winning the week, worked out from the scores so far and the odds for what's left.</p>
+    <h3>Live scores</h3>
+    <p>Once picks are revealed, anyone can tap a game to update its score while it's on. The leaderboard refreshes every minute.</p>
+  </div>`;
 }
 
 /* ===== Demo mode (?demo=pick | submitted | reveal) — no server needed ===== */
@@ -476,6 +577,16 @@ async function mockApi(action, x) {
   await new Promise(r => setTimeout(r, 250));
   const rev = DEMO === 'reveal';
   if (action === 'submit') { MOCK.mine = x.scores; MOCK.submittedAt = MOCK.submittedAt || new Date().toISOString(); MOCK.hasMine = true; return { ok: true }; }
+  if (action === 'bookie') return { ok: true };
+  if (action === 'season') {
+    const fx = MOCK.fixtures.map((f, i) => ({ ...f, round: 14, rh: [2,0,3,2,0,1,1,0,2,1][i], ra: [1,0,1,2,2,1,0,0,1,1][i] }));
+    const fx2 = MOCK.fixtures.map((f, i) => ({ ...f, id: f.id + 100, round: 13, rh: [1,1,2,0,3,1,0,2,1,0][i], ra: [0,1,2,1,1,1,0,0,2,0][i] }));
+    const shift = sc => Object.fromEntries(Object.entries(sc).map(([k, v]) => [+k + 100, v]));
+    const bk = Object.fromEntries(MOCK.fixtures.map(f => [f.id, [1, 0]]));
+    return { rounds: [{ no: 14, title: 'Round 14', bookie: bk }, { no: 13, title: 'Round 13', bookie: shift(bk) }], fixtures: [...fx, ...fx2],
+      picks: [{ round: 14, player: 'Dan', scores: MOCK.mine }, ...MOCK.others.map(o => ({ round: 14, player: o.player, scores: o.scores })),
+              { round: 13, player: 'Dan', scores: shift(MOCK.others[1].scores) }, { round: 13, player: 'Gunnar', scores: shift(MOCK.mine) }, { round: 13, player: 'Nick', scores: shift(MOCK.others[0].scores) }] };
+  }
   if (action === 'result') { const f = MOCK.fixtures.find(f => f.id === x.fixtureId); f.rh = x.h; f.ra = x.a; return { ok: true }; }
   const hasMine = rev || DEMO === 'submitted' || MOCK.hasMine;
   return {
