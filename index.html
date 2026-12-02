@@ -582,7 +582,7 @@ function lineChart(weeks, mode) {
     return `<polyline points="${pts}" fill="none" stroke="${c}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>${dots}
       <text x="${W - R + 8}" y="${e.y + 5}" fill="${c}" style="font-weight:700;font-size:21px">${esc(nm)}</text>`;
   }).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;font-size:18px;fill:#4a5260">${g}${lines}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:620px;margin:0 auto;height:auto;display:block;font-size:18px;fill:#4a5260">${g}${lines}</svg>`;
 }
 async function renderStats() {
   $bar.hidden = true; $sub.textContent = 'Stats';
@@ -631,7 +631,7 @@ async function renderStats() {
   // Records
   const all = weeks.flatMap(w => w.res.map(x => ({ ...x, no: w.no })));
   const hi = Math.max(...all.map(x => x.pts)), lo = Math.min(...all.map(x => x.pts));
-  const who = v => all.filter(x => x.pts === v).map(x => `${esc(x.name)} (wk ${x.no})`).join(', ');
+  const who = v => { const g = {}; all.filter(x => x.pts === v).forEach(x => (g[x.name] = g[x.name] || []).push(x.no)); return Object.entries(g).map(([n, ws]) => `${esc(n)} (wk ${ws.join(', ')})`).join(', '); };
   const last3 = n => P[n].weeks.slice(-3).reduce((t, w) => t + w.pts, 0);
   const formTop = [...order].sort((a, b) => last3(b) - last3(a))[0];
   let streak = { n: 0, who: '' };
@@ -661,7 +661,7 @@ async function renderStats() {
       ${row('Exact scores', s => `${s.exact} <span class="muted small">${pct(s.exact, s.games)}</span>`)}
       ${row('Right result', s => pct(s.exact + s.res, s.games))}
       ${row('Exacts nobody else got', s => s.solo)}
-      ${row('Beat the Bookie', s => s.vs ? `${s.beat}/${s.vs}` : '–')}
+      ${Object.values(P).some(s => s.vs) ? row('Beat the Bookie', s => s.vs ? `${s.beat}/${s.vs}` : '–') : ''}
       ${row('Home / draw / away picks %', s => `<span class="small" style="white-space:nowrap">${s.hda.map(v => Math.round(100 * v / s.games)).join('/')}</span>`)}
       ${row('Goals a game predicted', s => (s.goals / s.games).toFixed(1))}
       ${row('Favourite pick', s => { const t = top(s.scores); return `${t[0]} <span class="muted small">${t[1]}×</span>`; })}
