@@ -147,6 +147,7 @@ async function load() {
   if (!token && !DEMO) { showError('This link is missing its player code. Use the personal link you were sent.'); return; }
   try {
     S = await api('state');
+    fixNames(S.fixtures);
     if (S.mine && !editing) draft = clone(S.mine);
     render();
   } catch (e) {
@@ -365,6 +366,16 @@ function bookiePick(mat) {
   return best;
 }
 
+/* ===== Team codes (what Dan types in SharePoint) → display names ===== */
+const CODES = {ARS:'Arsenal',AVL:'Aston Villa',BOU:'Bournemouth',BRE:'Brentford',BHA:'Brighton',BUR:'Burnley',CHE:'Chelsea',COV:'Coventry',
+  CRY:'Crystal Palace',EVE:'Everton',FUL:'Fulham',HUL:'Hull',IPS:'Ipswich',LEE:'Leeds',LIV:'Liverpool',MCI:'Man City',MUN:'Man Utd',NEW:'Newcastle',
+  FOREST:'Nottm Forest',NFO:'Nottm Forest',SUN:'Sunderland',TOT:'Spurs',WHU:'West Ham',WOL:'Wolves',
+  SOU:'Southampton',SAINTS:'Southampton',MID:'Middlesbrough',BORO:'Middlesbrough',LEI:'Leicester',SHU:'Sheff Utd',SHW:'Sheff Wed',WBA:'West Brom',
+  NOR:'Norwich',WAT:'Watford',MIL:'Millwall',BRC:'Bristol City',BLB:'Blackburn',STO:'Stoke',SWA:'Swansea',QPR:'QPR',PRE:'Preston',POR:'Portsmouth',
+  OXF:'Oxford',DER:'Derby',CHA:'Charlton',WRE:'Wrexham',BIR:'Birmingham',LUT:'Luton',PLY:'Plymouth',CAR:'Cardiff'};
+const teamName = t => CODES[String(t || '').trim().toUpperCase()] || t;
+function fixNames(list) { (list || []).forEach(f => { f.home = teamName(f.home); f.away = teamName(f.away); }); return list; }
+
 /* ===== Match bookmaker odds (from the round) to our fixtures ===== */
 const ALIAS = {'man utd':'manchester united','man united':'manchester united','man city':'manchester city','spurs':'tottenham hotspur','tottenham':'tottenham hotspur',
   'wolves':'wolverhampton wanderers','nottm forest':'nottingham forest','notts forest':'nottingham forest','forest':'nottingham forest','brighton':'brighton and hove albion',
@@ -530,7 +541,7 @@ async function renderSeason() {
   $bar.hidden = true; $sub.textContent = 'Season so far';
   if (!SEASON) {
     $app.innerHTML = '<div class="spin">Loading the season…</div>';
-    try { SEASON = await api('season'); } catch (e) { $app.innerHTML = `<div class="notice bad">Couldn't load the season (${esc(e.message)}).</div>`; return; }
+    try { SEASON = await api('season'); fixNames(SEASON.fixtures); } catch (e) { $app.innerHTML = `<div class="notice bad">Couldn't load the season (${esc(e.message)}).</div>`; return; }
     if (VIEW !== 'season') return;
   }
   const weeks = seasonWeeks(SEASON);
@@ -607,7 +618,7 @@ async function renderStats() {
   $bar.hidden = true; $sub.textContent = 'Stats';
   if (!SEASON) {
     $app.innerHTML = '<div class="spin">Loading the season…</div>';
-    try { SEASON = await api('season'); } catch (e) { $app.innerHTML = `<div class="notice bad">Couldn't load the stats (${esc(e.message)}).</div>`; return; }
+    try { SEASON = await api('season'); fixNames(SEASON.fixtures); } catch (e) { $app.innerHTML = `<div class="notice bad">Couldn't load the stats (${esc(e.message)}).</div>`; return; }
     if (VIEW !== 'stats') return;
   }
   const weeks = seasonWeeks(SEASON).filter(w => w.res.some(x => x.pts > 0)).sort((a, b) => a.no - b.no);
