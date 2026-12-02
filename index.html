@@ -65,6 +65,13 @@
   .lb td:first-child{width:28px;color:var(--muted)}
   .big{font-size:20px;font-weight:800}
   .muted{color:var(--muted)}
+  .small{font-size:12px}
+  .wbar{height:6px;background:var(--card2);border-radius:3px;margin:5px 0 2px;overflow:hidden}
+  .wbar div{height:100%;background:var(--accent);border-radius:3px}
+  .odds{text-align:center;color:var(--muted);font-size:12px;margin:-2px 0 6px}
+  .bk{display:inline-block;vertical-align:middle;margin-right:6px}
+  .av{width:28px;height:28px;display:block}
+  .lb .av{width:34px;height:34px}
   .spin{padding:40px;text-align:center;color:var(--muted)}
 </style>
 </head>
@@ -239,21 +246,109 @@ function renderSubmitted() {
 }
 function startEdit(){ editing = true; draft = clone(S.mine); renderPicker(); window.scrollTo(0,0); }
 
+/* ===== The Bookie: scoreline model from bookmaker odds ===== */
+const MAXG = 10;
+const BOOKIE = 'The Bookie';
+const BOOKIE_SVG = `<svg class="av" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#2a4334"/>
+<path d="M6 64C8 48 19 43 32 43s24 5 26 21z" fill="#c8955c"/>
+<ellipse cx="16" cy="56" rx="5" ry="3" fill="#5e3a20"/><ellipse cx="47" cy="53" rx="5" ry="3.5" fill="#5e3a20"/><ellipse cx="41" cy="61" rx="3.5" ry="2" fill="#5e3a20"/><ellipse cx="24" cy="62" rx="3" ry="2" fill="#5e3a20"/><ellipse cx="11" cy="62" rx="2" ry="1.5" fill="#f3e6d2"/><ellipse cx="53" cy="60" rx="2.5" ry="1.5" fill="#f3e6d2"/>
+<path d="M25 44l7 14 7-14z" fill="#151515"/><path d="M29.5 44l2.5 5 2.5-5z" fill="#f2f2f2"/>
+<ellipse cx="32" cy="29" rx="12" ry="14" fill="#dcae86"/>
+<path d="M20 26c0-13 24-13 24 0-3-6-21-6-24 0z" fill="#1d1d1d"/>
+<rect x="20.5" y="25" width="10" height="6.5" rx="2.5" fill="#0d0d0d"/><rect x="33.5" y="25" width="10" height="6.5" rx="2.5" fill="#0d0d0d"/><rect x="30" y="27" width="4" height="1.6" fill="#0d0d0d"/>
+<rect x="22" y="26" width="3" height="1.2" rx=".6" fill="#555"/>
+<rect x="33" y="36" width="15" height="3.4" rx="1.7" fill="#7a4a24"/><rect x="38" y="36" width="2" height="3.4" fill="#c9a227"/><rect x="46" y="36" width="2.6" height="3.4" rx="1" fill="#ff7a2f"/>
+<path d="M49 34c2-3-1-5 1.5-8.5M51.5 31c1.5-2-.5-3.5 1-6" stroke="#cfd8d3" stroke-width="1.3" fill="none" stroke-linecap="round" opacity=".8"/></svg>`;
+
+function pois(l, k) { let p = Math.exp(-l); for (let i = 1; i <= k; i++) p *= l / i; return p; }
+function scoreMatrix(lh, la) {
+  const m = [];
+  for (let h = 0; h <= MAXG; h++) { m[h] = []; for (let a = 0; a <= MAXG; a++) m[h][a] = pois(lh, h) * pois(la, a); }
+  return m;
+}
+function hda(m) {
+  let H = 0, D = 0, A = 0;
+  for (let h = 0; h <= MAXG; h++) for (let a = 0; a <= MAXG; a++) { const p = m[h][a]; if (h > a) H += p; else if (h === a) D += p; else A += p; }
+  return [H, D, A];
+}
+// Fit home/away expected goals to the 1X2 odds (and over/under 2.5 if present).
+function fitModel(f) {
+  if (f._model !== undefined) return f._model;
+  if (!(f.oh > 1 && f.od > 1 && f.oa > 1)) return (f._model = null);
+  const ih = 1 / f.oh, id = 1 / f.od, ia = 1 / f.oa, s = ih + id + ia;
+  const pH = ih / s, pA = ia / s;
+  let mu = 2.6;
+  if (f.oo > 1 && f.ou > 1) {
+    const pO = (1 / f.oo) / (1 / f.oo + 1 / f.ou);
+    let lo = 0.5, hi = 6;
+    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; const under = Math.exp(-m) * (1 + m + m * m / 2); (1 - under < pO) ? lo = m : hi = m; }
+    mu = (lo + hi) / 2;
+  }
+  let lo = 0.03, hi = 0.97;
+  for (let i = 0; i < 30; i++) { const sp = (lo + hi) / 2; const r = hda(scoreMatrix(mu * sp, mu * (1 - sp))); (r[0] - r[2] < pH - pA) ? lo = sp : hi = sp; }
+  const sp = (lo + hi) / 2, lh = mu * sp, la = mu * (1 - sp), mat = scoreMatrix(lh, la);
+  return (f._model = { lh, la, mat, hda: hda(mat) });
+}
+function expPoints(pick, mat) {
+  if (!pick || !mat) return null;
+  const s = Math.sign(pick[0] - pick[1]); let pr = 0;
+  for (let h = 0; h <= MAXG; h++) for (let a = 0; a <= MAXG; a++) if (Math.sign(h - a) === s) pr += mat[h][a];
+  const pe = pick[0] <= MAXG && pick[1] <= MAXG ? mat[pick[0]][pick[1]] : 0;
+  return POINTS.result * pr + (POINTS.exact - POINTS.result) * pe;
+}
+function bookiePick(mat) {
+  let best = null, bv = -1;
+  for (let h = 0; h <= 5; h++) for (let a = 0; a <= 5; a++) { const v = expPoints([h, a], mat); if (v > bv) { bv = v; best = [h, a]; } }
+  return best;
+}
+
+/* ===== Live win chances: simulate the rest of the round ===== */
+function poisSample(l) { if (l <= 0) return 0; const L = Math.exp(-l); let k = 0, p = 1; do { k++; p *= Math.random(); } while (p > L); return k - 1; }
+function gameState(f) {
+  const elapsed = (Date.now() - new Date(f.ko)) / 60000;
+  const r = isNum(f.rh) && isNum(f.ra) ? [f.rh, f.ra] : null;
+  if (elapsed >= 115 && r) return { cur: r, frac: 0 };                 // finished
+  if (elapsed <= 0) return { cur: [0, 0], frac: 1 };                   // not started
+  const played = elapsed < 47 ? elapsed : elapsed < 62 ? 45 : Math.min(95, elapsed - 15);
+  return { cur: r || [0, 0], frac: Math.max(0, (95 - played) / 95) };  // in play
+}
+function winChances(players, fixtures, N = 8000) {
+  const states = fixtures.map(f => { const m = fitModel(f); return { ...gameState(f), lh: m ? m.lh : 1.45, la: m ? m.la : 1.15 }; });
+  const wins = Object.fromEntries(players.map(p => [p.name, 0]));
+  for (let n = 0; n < N; n++) {
+    const finals = states.map(s => s.frac === 0 ? s.cur : [s.cur[0] + poisSample(s.lh * s.frac), s.cur[1] + poisSample(s.la * s.frac)]);
+    let best = -1, leaders = [];
+    for (const p of players) {
+      let t = 0; fixtures.forEach((f, i) => { t += pts(p.scores[f.id], finals[i]) || 0; });
+      if (t > best) { best = t; leaders = [p.name]; } else if (t === best) leaders.push(p.name);
+    }
+    for (const l of leaders) wins[l] += 1 / leaders.length;
+  }
+  return Object.fromEntries(Object.entries(wins).map(([k, v]) => [k, 100 * v / N]));
+}
+
 function renderReveal() {
   const players = (S.allPicks || []).map(p => ({ name: p.player, scores: p.scores || {} }));
   players.push({ name: 'Sutton', scores: Object.fromEntries(S.fixtures.map(f => [f.id, isNum(f.sh) && isNum(f.sa) ? [f.sh, f.sa] : null])) });
-  const tot = {}; players.forEach(p => tot[p.name] = { pts: 0, exact: 0, res: 0 });
-  let played = 0;
+  const hasModel = S.fixtures.some(f => fitModel(f));
+  if (hasModel) players.push({ name: BOOKIE, scores: Object.fromEntries(S.fixtures.map(f => { const m = fitModel(f); return [f.id, m ? bookiePick(m.mat) : null]; })) });
+
+  const tot = {}; players.forEach(p => tot[p.name] = { pts: 0, exact: 0, res: 0, ev: 0 });
+  let played = 0, evMax = 0;
   const cards = S.fixtures.map(f => {
     const r = isNum(f.rh) && isNum(f.ra) ? [f.rh, f.ra] : null;
     if (r) played++;
+    const m = fitModel(f);
+    if (m) evMax += expPoints(bookiePick(m.mat), m.mat);
     const rows = players.map(p => {
       const pick = p.scores[f.id];
       const v = pts(pick, r);
+      if (m && pick) tot[p.name].ev += expPoints(pick, m.mat);
       if (v !== null) { tot[p.name].pts += v; if (v === POINTS.exact) tot[p.name].exact++; else if (v === POINTS.result) tot[p.name].res++; }
-      return `<tr><td>${esc(p.name)}</td><td class="r score">${pick ? pick[0] + '–' + pick[1] : '<span class="muted">—</span>'}</td>
+      return `<tr><td>${p.name === BOOKIE ? '<span class="bk">' + BOOKIE_SVG + '</span>' : ''}${esc(p.name)}</td><td class="r score">${pick ? pick[0] + '–' + pick[1] : '<span class="muted">—</span>'}</td>
         <td class="r" style="width:44px">${v === null ? '' : `<span class="pts ${v===POINTS.exact?'p3':v>0?'p1':'p0'}">${v}</span>`}</td></tr>`;
     }).join('');
+    const odds = m ? `<div class="odds">H ${Math.round(m.hda[0]*100)}% · D ${Math.round(m.hda[1]*100)}% · A ${Math.round(m.hda[2]*100)}%</div>` : '';
     const editingThis = resultEdit && resultEdit.id === f.id;
     const resultBox = editingThis
       ? `${stepRowR(0, f.home, resultEdit.h)}${stepRowR(1, f.away, resultEdit.a)}
@@ -261,12 +356,19 @@ function renderReveal() {
          <button class="btn" style="flex:1" onclick="saveResult()">${busy?'Saving…':'Save score'}</button></div>`
       : `<div class="result" onclick="editResult(${f.id})">${esc(f.home)} <span>${r ? r[0] + '–' + r[1] : '<small>tap to add score</small>'}</span> ${esc(f.away)}</div>`;
     return `<div class="card"><div class="meta"><span>${esc(fmt(f.ko))}</span>${f.comp ? `<span class="tag">${esc(f.comp)}</span>` : ''}</div>
-      ${resultBox}<table>${rows}</table></div>`;
+      ${resultBox}${odds}<table>${rows}</table></div>`;
   }).join('');
+
+  const win = winChances(players, S.fixtures);
   const board = Object.entries(tot).sort((a,b) => b[1].pts - a[1].pts || b[1].exact - a[1].exact);
   let html = `<div class="card lb"><div class="meta"><span>Leaderboard · ${played}/${S.fixtures.length} games scored</span><span>${POINTS.exact} exact · ${POINTS.result} result</span></div><table>
-    ${board.map(([n,t],i) => `<tr><td>${i+1}</td><td><b>${esc(n)}</b> <span class="muted">${t.exact} exact · ${t.res} result</span></td><td class="r big">${t.pts}</td></tr>`).join('')}
-  </table></div>` + cards;
+    ${board.map(([n,t],i) => {
+      const w = win[n] ?? 0, evp = hasModel && evMax > 0 ? Math.round(100 * t.ev / evMax) : null;
+      return `<tr><td>${i+1}</td>
+        <td>${n === BOOKIE ? '<span class="bk">' + BOOKIE_SVG + '</span>' : ''}<b>${esc(n)}</b><br><span class="muted small">${t.exact} exact · ${t.res} result${evp !== null ? ` · EV ${evp}%` : ''}</span>
+          <div class="wbar"><div style="width:${w.toFixed(1)}%"></div></div><span class="muted small">${w >= 99.95 ? 'Round won' : w < 0.05 ? 'Out of it' : `${w < 1 ? w.toFixed(1) : Math.round(w)}% to win`}</span></td>
+        <td class="r big">${t.pts}</td></tr>`; }).join('')}
+  </table>${hasModel ? `<div class="muted small" style="margin-top:6px">EV = how good your picks were before kick-off, vs The Bookie's best possible (100%).</div>` : ''}</div>` + cards;
   $app.innerHTML = html;
   $bar.hidden = false;
   $bar.innerHTML = `<button class="btn ghost" onclick="load()">Refresh · auto every minute</button>`;
@@ -296,7 +398,8 @@ const MOCK = (() => {
     ['Spurs','West Ham','PL'],['Fulham','Brentford','PL'],['Wolves','Bournemouth','PL'],['Crystal Palace','Nottm Forest','PL'],
     ['Man Utd','Leeds','PL'],['Southampton','Middlesbrough','Champ']];
   const fixtures = g.map((x,i) => ({ id: 101+i, home:x[0], away:x[1], comp:x[2], ko:new Date(t + (DEMO==='reveal'?-2:20)*h + i*h).toISOString(),
-    sh:[2,1,3,1,1,1,0,1,2,1][i], sa:[1,1,0,1,2,1,1,0,2,0][i], rh:i<6?[2,0,3,2,0,1][i]:null, ra:i<6?[1,0,1,2,2,1][i]:null }));
+    sh:[2,1,3,1,1,1,0,1,2,1][i], sa:[1,1,0,1,2,1,1,0,2,0][i], rh:i<6?[2,0,3,2,0,1][i]:null, ra:i<6?[1,0,1,2,2,1][i]:null,
+    oh:[1.9,2.1,1.3,2.0,2.6,2.4,2.2,2.3,1.8,2.5][i], od:[3.6,3.4,5.5,3.6,3.5,3.3,3.3,3.2,3.8,3.2][i], oa:[4.2,3.6,9.0,3.7,2.7,3.0,3.4,3.3,4.4,2.9][i], oo:[1.8,1.9,1.5,1.7,1.75,1.95,2.0,2.1,1.8,2.0][i], ou:[2.0,1.9,2.6,2.1,2.05,1.85,1.8,1.7,2.0,1.8][i] }));
   const pick = arr => Object.fromEntries(fixtures.map((f,i) => [f.id, arr[i]]));
   return {
     fixtures,
