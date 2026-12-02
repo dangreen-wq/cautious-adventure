@@ -72,8 +72,8 @@
   .bk{display:inline-block;vertical-align:middle;margin-right:6px}
   .av{width:28px;height:28px;display:block;border-radius:50%;object-fit:cover}
   .lb .av{width:34px;height:34px}
-  .tabs{display:flex;gap:6px;padding:4px 12px 2px}
-  .tabs a{flex:1;text-align:center;padding:9px 0;border-radius:10px;background:var(--card2);color:var(--text);text-decoration:none;font-weight:600;font-size:15px;border:1px solid var(--line)}
+  .tabs{display:flex;gap:5px;padding:4px 12px 2px}
+  .tabs a{flex:1;text-align:center;padding:9px 0;white-space:nowrap;border-radius:10px;background:var(--card2);color:var(--text);text-decoration:none;font-weight:600;font-size:14px;border:1px solid var(--line)}
   .tabs a.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
   .about p{margin:0 0 10px}
   .about h3{margin:14px 0 6px;font-size:17px}
@@ -94,7 +94,7 @@
   <h1>The Grand Old Football Sheet</h1>
   <div class="sub" id="sub">&nbsp;</div>
 </header>
-<nav class="tabs" id="tabs"><a href="#week" data-v="week">This week</a><a href="#season" data-v="season">Season</a><a href="#chat" data-v="chat">Chat</a><a href="#about" data-v="about">About</a></nav>
+<nav class="tabs" id="tabs"><a href="#week" data-v="week">This week</a><a href="#season" data-v="season">Season</a><a href="#stats" data-v="stats">Stats</a><a href="#chat" data-v="chat">Chat</a><a href="#about" data-v="about">About</a></nav>
 <main id="app"><div class="spin">Loading…</div></main>
 <div class="bar" id="bar" hidden></div>
 
@@ -170,6 +170,7 @@ function render() {
   if (VIEW === 'about') return renderAbout();
   if (VIEW === 'season') return renderSeason();
   if (VIEW === 'chat') return renderChat();
+  if (VIEW === 'stats') return renderStats();
   if (VIEW.startsWith('round-')) return renderPast(+VIEW.slice(6));
   if (S.status === 'noround') {
     $sub.textContent = 'Hi ' + S.player;
@@ -541,6 +542,132 @@ async function renderPast(no) {
   const allPicks = w.picks.filter(p => p.name !== 'Sutton').map(p => ({ player: p.name, scores: p.scores }));
   if (w.bookiePicks) allPicks.push({ player: BOOKIE, scores: w.bookiePicks });
   renderReveal({ fixtures: w.fx.map(f => ({ ...f })), allPicks, odds: [] }, true);
+}
+
+/* ===== Stats ===== */
+const LINE = { Sutton: '#14181f', Dan: '#1c4fb8', Gunnar: '#c8102e', Nick: '#e08a00' };
+let statsMode = 'pos';
+function standingsAfter(weeks) {
+  const T = {};
+  for (const w of weeks) for (const x of w.res) {
+    const t = T[x.name] || (T[x.name] = { wins: 0, pts: 0, exact: 0 });
+    t.wins += x.won; t.pts += x.pts; t.exact += x.exact;
+  }
+  return Object.entries(T).sort((a, b) => b[1].wins - a[1].wins || b[1].pts - a[1].pts || b[1].exact - a[1].exact);
+}
+function lineChart(weeks, mode) {
+  const names = [...new Set(weeks.flatMap(w => w.res.map(x => x.name)))];
+  const series = Object.fromEntries(names.map(n => [n, []]));
+  weeks.forEach((w, i) => {
+    const st = standingsAfter(weeks.slice(0, i + 1));
+    st.forEach(([n, t], r) => series[n].push(mode === 'pos' ? r + 1 : t.pts));
+  });
+  const W = 640, H = 340, L = 50, R = 100, Tp = 16, B = 34, n = weeks.length;
+  const maxY = mode === 'pos' ? names.length : Math.max(10, ...Object.values(series).flat());
+  const x = i => L + (n > 1 ? i * (W - L - R) / (n - 1) : (W - L - R) / 2);
+  const y = v => mode === 'pos' ? Tp + (v - 1) * (H - Tp - B) / Math.max(1, maxY - 1) : Tp + (1 - v / maxY) * (H - Tp - B);
+  const step = mode === 'pos' ? 1 : (maxY > 120 ? 40 : maxY > 60 ? 20 : 10);
+  let g = '';
+  for (let v = mode === 'pos' ? 1 : 0; v <= maxY; v += step)
+    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#dfe3ea"/><text x="${L - 8}" y="${y(v) + 6}" text-anchor="end">${mode === 'pos' ? ['', '1st', '2nd', '3rd', '4th', '5th'][v] || v + 'th' : v}</text>`;
+  const every = n > 20 ? 4 : n > 10 ? 2 : 1;
+  weeks.forEach((w, i) => { if (i % every === 0 || i === n - 1) g += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${w.no}</text>`; });
+  // end labels, nudged apart so they don't overlap
+  const ends = names.map(nm => ({ nm, y: y(series[nm][n - 1]) })).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 22) ends[i].y = ends[i - 1].y + 22;
+  const lines = names.map(nm => {
+    const c = LINE[nm] || '#6b7280', pts = series[nm].map((v, i) => `${x(i)},${y(v)}`).join(' ');
+    const dots = series[nm].map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="5" fill="${c}"/>`).join('');
+    const e = ends.find(o => o.nm === nm);
+    return `<polyline points="${pts}" fill="none" stroke="${c}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>${dots}
+      <text x="${W - R + 8}" y="${e.y + 5}" fill="${c}" style="font-weight:700;font-size:21px">${esc(nm)}</text>`;
+  }).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;font-size:18px;fill:#4a5260">${g}${lines}</svg>`;
+}
+async function renderStats() {
+  $bar.hidden = true; $sub.textContent = 'Stats';
+  if (!SEASON) {
+    $app.innerHTML = '<div class="spin">Loading the season…</div>';
+    try { SEASON = await api('season'); } catch (e) { $app.innerHTML = `<div class="notice bad">Couldn't load the stats (${esc(e.message)}).</div>`; return; }
+    if (VIEW !== 'stats') return;
+  }
+  const weeks = seasonWeeks(SEASON).filter(w => w.res.some(x => x.pts > 0)).sort((a, b) => a.no - b.no);
+  if (!weeks.length) { $app.innerHTML = '<div class="notice">Stats appear once the first week is closed.</div>'; return; }
+
+  // Per-player numbers
+  const P = {};
+  const sgn = (h, a) => Math.sign(h - a);
+  for (const w of weeks) {
+    const resultOf = Object.fromEntries(w.fx.filter(f => isNum(f.rh) && isNum(f.ra)).map(f => [f.id, [f.rh, f.ra]]));
+    for (const p of w.picks) {
+      const s = P[p.name] || (P[p.name] = { games: 0, exact: 0, res: 0, pts: 0, weeks: [], hda: [0, 0, 0], goals: 0, scores: {}, solo: 0, beat: 0, vs: 0 });
+      const wr = w.res.find(x => x.name === p.name);
+      s.weeks.push({ no: w.no, pts: wr.pts });
+      if (w.bookie !== null) { s.vs++; if (wr.pts > w.bookie) s.beat++; }
+      for (const f of w.fx) {
+        const pk = p.scores[f.id], r = resultOf[f.id];
+        if (!pk || !r) continue;
+        const v = pts(pk, r); s.games++; s.pts += v;
+        if (v === POINTS.exact) {
+          s.exact++;
+          const others = w.picks.filter(o => o !== p && o.scores[f.id] && o.scores[f.id][0] === r[0] && o.scores[f.id][1] === r[1]);
+          if (!others.length) s.solo++;
+        } else if (v === POINTS.result) s.res++;
+        s.hda[1 - sgn(pk[0], pk[1])]++; s.goals += pk[0] + pk[1];
+        const k = pk[0] + '–' + pk[1]; s.scores[k] = (s.scores[k] || 0) + 1;
+      }
+    }
+  }
+  // What actually happened
+  let actual = [0, 0, 0], aGoals = 0, aGames = 0, aScores = {};
+  for (const w of weeks) for (const f of w.fx) if (isNum(f.rh) && isNum(f.ra)) {
+    actual[1 - sgn(f.rh, f.ra)]++; aGoals += f.rh + f.ra; aGames++;
+    const k = f.rh + '–' + f.ra; aScores[k] = (aScores[k] || 0) + 1;
+  }
+  const top = o => Object.entries(o).sort((a, b) => b[1] - a[1])[0] || ['–', 0];
+  const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
+  const order = standingsAfter(weeks).map(([n]) => n);
+
+  // Records
+  const all = weeks.flatMap(w => w.res.map(x => ({ ...x, no: w.no })));
+  const hi = Math.max(...all.map(x => x.pts)), lo = Math.min(...all.map(x => x.pts));
+  const who = v => all.filter(x => x.pts === v).map(x => `${esc(x.name)} (wk ${x.no})`).join(', ');
+  const last3 = n => P[n].weeks.slice(-3).reduce((t, w) => t + w.pts, 0);
+  const formTop = [...order].sort((a, b) => last3(b) - last3(a))[0];
+  let streak = { n: 0, who: '' };
+  for (const n of order) { let c = 0; for (const w of weeks) { const won = w.res.find(x => x.name === n)?.won; c = won ? c + 1 : 0; if (c > streak.n) streak = { n: c, who: n }; } }
+
+  const row = (label, f) => `<tr><td class="muted small">${label}</td>${order.map(n => `<td class="r">${f(P[n], n)}</td>`).join('')}</tr>`;
+  const head = `<tr><td></td>${order.map(n => `<td class="r"><div style="display:inline-block">${avatar(n)}</div><div class="small" style="font-weight:700;color:${LINE[n] || 'inherit'}">${esc(n)}</div></td>`).join('')}</tr>`;
+
+  $app.innerHTML = `
+  <div class="card"><div class="meta"><span>${statsMode === 'pos' ? 'League position' : 'Total points'} after each week</span>
+    <span><a href="javascript:void 0" onclick="statsMode='${statsMode === 'pos' ? 'pts' : 'pos'}';renderStats()">${statsMode === 'pos' ? 'show points' : 'show position'}</a></span></div>
+    ${lineChart(weeks, statsMode)}
+    <div class="muted small" style="text-align:center">Week</div></div>
+
+  <div class="card"><div class="meta"><span>Records</span><span>${weeks.length} weeks · ${aGames} games</span></div>
+    <div class="line"><span>Best week</span><b>${hi} pts · ${who(hi)}</b></div>
+    <div class="line"><span>Worst week</span><b>${lo} pts · ${who(lo)}</b></div>
+    <div class="line"><span>Longest winning run</span><b>${streak.n > 1 ? `${streak.n} weeks · ${esc(streak.who)}` : 'Nobody has won back-to-back'}</b></div>
+    <div class="line"><span>In form (last 3 weeks)</span><b>${esc(formTop)} · ${last3(formTop)} pts</b></div>
+    <div class="line"><span>Most common real score</span><b>${top(aScores)[0]} (${top(aScores)[1]}×)</b></div>
+  </div>
+
+  <div class="card"><div class="meta"><span>Player by player</span><span>finished games only</span></div>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">${head}
+      ${row('Points a week', s => (s.pts / s.weeks.length).toFixed(1))}
+      ${row('Best week', s => Math.max(...s.weeks.map(w => w.pts)))}
+      ${row('Exact scores', s => `${s.exact} <span class="muted small">${pct(s.exact, s.games)}</span>`)}
+      ${row('Right result', s => pct(s.exact + s.res, s.games))}
+      ${row('Exacts nobody else got', s => s.solo)}
+      ${row('Beat the Bookie', s => s.vs ? `${s.beat}/${s.vs}` : '–')}
+      ${row('Home / draw / away picks %', s => `<span class="small" style="white-space:nowrap">${s.hda.map(v => Math.round(100 * v / s.games)).join('/')}</span>`)}
+      ${row('Goals a game predicted', s => (s.goals / s.games).toFixed(1))}
+      ${row('Favourite pick', s => { const t = top(s.scores); return `${t[0]} <span class="muted small">${t[1]}×</span>`; })}
+    </table></div>
+    <div class="muted small" style="margin-top:8px">What really happened: home/draw/away ${actual.map(v => Math.round(100 * v / aGames)).join('/')}%, ${(aGoals / aGames).toFixed(1)} goals a game.</div>
+  </div>`;
 }
 
 
