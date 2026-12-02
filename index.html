@@ -7,13 +7,13 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Football Sheet">
-<meta name="theme-color" content="#f3f4f1">
+<meta name="theme-color" content="#f3f4f6">
 <title>The Grand Old Football Sheet</title>
 <style>
   :root{
-    --bg:#f3f4f1; --card:#ffffff; --card2:#eceeea; --line:#cfd5d0;
-    --text:#0f1712; --muted:#47524b; --accent:#17703a; --accent-ink:#ffffff;
-    --warn:#9a6200; --bad:#b3261e; --exact:#17703a; --res:#e3a400;
+    --bg:#f3f4f6; --card:#ffffff; --card2:#eceef2; --line:#cfd4dc;
+    --text:#0f1520; --muted:#4a5260; --accent:#1c4fb8; --accent-ink:#ffffff;
+    --warn:#9a6200; --bad:#b3261e; --exact:#1c4fb8; --res:#e3a400;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;background:var(--bg);color:var(--text);
@@ -80,6 +80,12 @@
   .wk{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
   .wk:first-child{border-top:0}
   .card{box-shadow:0 1px 2px rgba(0,0,0,.05)}
+  .chatbar{display:flex;gap:8px}
+  .chatbar input{flex:1;min-width:0;font:inherit;padding:13px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--text)}
+  .chatbar .btn{width:auto;padding:13px 18px}
+  .msg{display:flex;gap:6px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+  .msg:first-of-type{border-top:0}
+  .msg .txt{white-space:pre-wrap;word-break:break-word}
   .spin{padding:40px;text-align:center;color:var(--muted)}
 </style>
 </head>
@@ -88,7 +94,7 @@
   <h1>The Grand Old Football Sheet</h1>
   <div class="sub" id="sub">&nbsp;</div>
 </header>
-<nav class="tabs" id="tabs"><a href="#week" data-v="week">This week</a><a href="#season" data-v="season">Season</a><a href="#about" data-v="about">About</a></nav>
+<nav class="tabs" id="tabs"><a href="#week" data-v="week">This week</a><a href="#season" data-v="season">Season</a><a href="#chat" data-v="chat">Chat</a><a href="#about" data-v="about">About</a></nav>
 <main id="app"><div class="spin">Loading…</div></main>
 <div class="bar" id="bar" hidden></div>
 
@@ -163,6 +169,7 @@ function render() {
   setTabs();
   if (VIEW === 'about') return renderAbout();
   if (VIEW === 'season') return renderSeason();
+  if (VIEW === 'chat') return renderChat();
   if (VIEW.startsWith('round-')) return renderPast(+VIEW.slice(6));
   if (S.status === 'noround') {
     $sub.textContent = 'Hi ' + S.player;
@@ -170,7 +177,7 @@ function render() {
     $bar.hidden = true; return;
   }
   const ko = S.firstKickOff ? fmt(S.firstKickOff) : '';
-  $sub.textContent = `Round ${S.round} · ${S.player} · first kick-off ${ko}`;
+  $sub.textContent = `Week ${S.round} · ${S.player} · first kick-off ${ko}`;
   if (S.revealed) return renderReveal();
   if (S.mine && !editing) return renderSubmitted();
   renderPicker();
@@ -507,7 +514,7 @@ async function renderSeason() {
     if (VIEW !== 'season') return;
   }
   const weeks = seasonWeeks(SEASON);
-  if (!weeks.length) { $app.innerHTML = '<div class="notice">No finished rounds yet. Rounds appear here once Dan closes them.</div>'; return; }
+  if (!weeks.length) { $app.innerHTML = '<div class="notice">No finished weeks yet. Weeks appear here once Dan closes them.</div>'; return; }
   const T = {};
   for (const w of weeks) for (const x of w.res) {
     const t = T[x.name] || (T[x.name] = { wins: 0, pts: 0, exact: 0, res: 0, beat: 0, vs: 0 });
@@ -515,25 +522,59 @@ async function renderSeason() {
     if (w.bookie !== null) { t.vs++; if (x.pts > w.bookie) t.beat++; }
   }
   const table = Object.entries(T).sort((a, b) => b[1].wins - a[1].wins || b[1].pts - a[1].pts || b[1].exact - a[1].exact);
-  let html = `<div class="card lb"><div class="meta"><span>Standings · ${weeks.length} round${weeks.length > 1 ? 's' : ''}</span><span>wins, then points, then exact scores</span></div><table>
+  let html = `<div class="card lb"><div class="meta"><span>Standings · ${weeks.length} week${weeks.length > 1 ? 's' : ''}</span><span>wins, then points, then exact scores</span></div><table>
     <tr><td></td><td class="muted small">Player</td><td class="r muted small">Wins</td><td class="r muted small">Pts</td></tr>
     ${table.map(([n, t], i) => `<tr><td>${i + 1}</td><td>${avatar(n)}<b>${esc(n)}</b><br><span class="muted small">${t.exact} exact · ${t.res} result${t.vs ? ` · beat the Bookie ${t.beat}/${t.vs}` : ''}</span></td>
       <td class="r big">${fmtWins(t.wins)}</td><td class="r big">${t.pts}</td></tr>`).join('')}
   </table></div>
-  <div class="card"><div class="meta"><span>Previous rounds</span><span>tap to open</span></div>
+  <div class="card"><div class="meta"><span>Previous weeks</span><span>tap to open</span></div>
     ${weeks.map(w => { const win = w.res.filter(x => x.won); const top = win.length ? win[0].pts : 0;
-      return `<div class="wk" onclick="location.hash='round-${w.no}'"><div><b>${esc(w.title || 'Round ' + w.no)}</b><br><span class="muted small">${win.length ? esc(win.map(x => x.name).join(' & ')) + ' · ' + top + ' pts' : 'No scores'}${w.bookie !== null ? ` · Bookie ${w.bookie}` : ''}</span></div><span class="muted">›</span></div>`; }).join('')}
+      return `<div class="wk" onclick="location.hash='round-${w.no}'"><div><b>${esc(w.title || 'Week ' + w.no)}</b><br><span class="muted small">${win.length ? esc(win.map(x => x.name).join(' & ')) + ' · ' + top + ' pts' : 'No scores'}${w.bookie !== null ? ` · Bookie ${w.bookie}` : ''}</span></div><span class="muted">›</span></div>`; }).join('')}
   </div>`;
   $app.innerHTML = html;
 }
 async function renderPast(no) {
   if (!SEASON) { VIEW = 'season'; await renderSeason(); if (location.hash.slice(1) !== 'round-' + no) return; VIEW = 'round-' + no; }
   const w = seasonWeeks(SEASON).find(x => x.no === no);
-  if (!w) { $app.innerHTML = '<div class="notice">That round isn\'t available.</div>'; return; }
-  $sub.textContent = `${w.title || 'Round ' + no} · final`;
+  if (!w) { $app.innerHTML = '<div class="notice">That week isn\'t available.</div>'; return; }
+  $sub.textContent = `${w.title || 'Week ' + no} · final`;
   const allPicks = w.picks.filter(p => p.name !== 'Sutton').map(p => ({ player: p.name, scores: p.scores }));
   if (w.bookiePicks) allPicks.push({ player: BOOKIE, scores: w.bookiePicks });
   renderReveal({ fixtures: w.fx.map(f => ({ ...f })), allPicks, odds: [] }, true);
+}
+
+
+/* ===== Chat ===== */
+let CHAT = null;
+async function renderChat() {
+  $sub.textContent = 'Chat';
+  if (!CHAT) $app.innerHTML = '<div class="spin">Loading chat…</div>';
+  try { CHAT = await api('chat'); } catch (e) { if (!CHAT) { $app.innerHTML = `<div class="notice bad">Couldn't load the chat (${esc(e.message)}).</div>`; return; } }
+  if (VIEW !== 'chat') return;
+  drawChat();
+  $bar.hidden = false;
+  $bar.innerHTML = `<div class="chatbar"><input id="msg" maxlength="500" placeholder="Say something about Week ${CHAT.round}…" autocomplete="off" onkeydown="if(event.key==='Enter')sendMsg()"><button class="btn" onclick="sendMsg()">Send</button></div>`;
+  refreshTimer = setInterval(async () => { try { CHAT = await api('chat'); if (VIEW === 'chat') drawChat(); } catch (e) {} }, 30000);
+}
+function drawChat() {
+  const groups = {};
+  for (const c of CHAT.comments || []) (groups[c.round] = groups[c.round] || []).push(c);
+  const rounds = Object.keys(groups).map(Number);
+  if (!rounds.includes(+CHAT.round)) rounds.push(+CHAT.round);
+  rounds.sort((a, b) => b - a);
+  $app.innerHTML = rounds.map(r => {
+    const list = (groups[r] || []).slice().reverse();
+    return `<div class="card"><div class="meta"><span><b>Week ${r}</b>${r == CHAT.round ? ' · this week' : ''}</span><span>${list.length} message${list.length === 1 ? '' : 's'}</span></div>
+      ${list.length ? list.map(c => `<div class="msg">${avatar(c.who)}<div><div class="muted small"><b>${esc(c.who)}</b> · ${esc(fmt(c.at))}</div><div class="txt">${esc(c.text)}</div></div></div>`).join('') : '<div class="muted">No messages yet.</div>'}</div>`;
+  }).join('');
+}
+async function sendMsg() {
+  const i = document.getElementById('msg'); const t = (i.value || '').trim();
+  if (!t || busy) return;
+  busy = true; i.disabled = true;
+  try { await api('post', { text: t }); i.value = ''; CHAT = await api('chat'); drawChat(); }
+  catch (e) { alert('Didn\'t send: ' + e.message); }
+  busy = false; i.disabled = false; i.focus();
 }
 
 /* ===== About ===== */
@@ -546,7 +587,7 @@ function renderAbout() {
     <p>Use the − and + buttons or the quick scores, then tap <b>Submit</b>. You've got 60 minutes to fix typos, then your picks lock.</p>
     <p>Nobody, Dan included, can see anyone else's picks until everyone has picked and the hour is up, or the first game kicks off, whichever comes first.</p>
     <h3>Scoring</h3>
-    <p><b>3 points</b> for the exact score, <b>1 point</b> for the right result. Most points wins the week; if the top score is tied, the win is shared (two-way tie = half a win each). The season table ranks weekly wins first, then points, then exact scores.</p>
+    <p><b>3 points</b> for the exact score, <b>1 point</b> for the right result. Cup games count the score at 90 minutes, or at 120 if it goes to extra time, and a point is still awarded for the result regardless. Most points wins the week; if the top score is tied, the win is shared (two-way tie = half a win each). The season table ranks weekly wins first, then points, then exact scores.</p>
     <h3>The reveal</h3>
     <p>Everyone's picks appear together, along with Chris Sutton's from BBC Sport and <b>The Bookie's</b>. The Bookie picks whatever the betting odds say is the best bet for each game.</p>
     <p><b>EV %</b> shows how good your picks were before a ball was kicked: 100% means as good as the Bookie's. <b>% to win</b> is your live chance of winning the week, worked out from the scores so far and the odds for what's left.</p>
@@ -570,6 +611,9 @@ const MOCK = (() => {
     mine: pick([[2,1],[1,0],[2,0],[1,1],[1,2],[1,1],[1,1],[2,1],[1,1],[2,0]]),
     others: [{ player:'Gunnar', scores: pick([[1,1],[2,1],[3,1],[2,2],[0,2],[2,1],[0,0],[1,0],[1,2],[1,1]]) },
              { player:'Nick',   scores: pick([[2,0],[0,0],[2,0],[1,0],[1,1],[1,1],[1,2],[1,1],[2,1],[0,1]]) }],
+    chat: [{ round: 15, who: 'Nick', text: 'Forest to nick it 1-0, mark my words', at: new Date(t - 3*h).toISOString() },
+           { round: 15, who: 'Gunnar', text: 'Not a chance.', at: new Date(t - 2*h).toISOString() },
+           { round: 14, who: 'Dan', text: 'Six points behind with two to play. Plenty of time.', at: new Date(t - 50*h).toISOString() }],
     submittedAt: DEMO === 'submitted' ? new Date(t - 20*60000).toISOString() : null
   };
 })();
@@ -578,6 +622,8 @@ async function mockApi(action, x) {
   const rev = DEMO === 'reveal';
   if (action === 'submit') { MOCK.mine = x.scores; MOCK.submittedAt = MOCK.submittedAt || new Date().toISOString(); MOCK.hasMine = true; return { ok: true }; }
   if (action === 'bookie') return { ok: true };
+  if (action === 'chat') return { round: 15, comments: MOCK.chat };
+  if (action === 'post') { MOCK.chat.unshift({ round: 15, who: 'Dan', text: x.text, at: new Date().toISOString() }); return { ok: true }; }
   if (action === 'season') {
     const fx = MOCK.fixtures.map((f, i) => ({ ...f, round: 14, rh: [2,0,3,2,0,1,1,0,2,1][i], ra: [1,0,1,2,2,1,0,0,1,1][i] }));
     const fx2 = MOCK.fixtures.map((f, i) => ({ ...f, id: f.id + 100, round: 13, rh: [1,1,2,0,3,1,0,2,1,0][i], ra: [0,1,2,1,1,1,0,0,2,0][i] }));
