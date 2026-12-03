@@ -185,8 +185,9 @@ function render() {
     $bar.hidden = true; return;
   }
   const ko = S.firstKickOff ? fmt(S.firstKickOff) : '';
-  $sub.textContent = `Week ${S.round} · ${S.player} · first kick-off ${ko}`;
+  $sub.textContent = `Week ${S.round} · ${S.viewer ? 'View only' : S.player} · first kick-off ${ko}`;
   if (S.revealed) return renderReveal();
+  if (S.viewer) { $bar.hidden = true; $app.innerHTML = `<div class="notice">You're watching. Everyone's picks appear here once they're revealed (by first kick-off at the latest).</div><div class="muted small" style="margin:4px 2px">${(S.submitted || []).length} of ${S.playerCount} in so far.</div>`; return; }
   if (S.mine && !editing) return renderSubmitted();
   renderPicker();
 }
@@ -461,7 +462,7 @@ function renderReveal(D = S, ro = false) {
       ? `${stepRowR(0, f.home, resultEdit.h)}${stepRowR(1, f.away, resultEdit.a)}
          <div class="row"><button class="btn ghost" style="flex:1" onclick="resultEdit=null;renderReveal()">Cancel</button>
          <button class="btn" style="flex:1" onclick="saveResult()">${busy?'Saving…':'Save score'}</button></div>`
-      : `<div class="result" onclick="editResult(${f.id})">${esc(f.home)} <span>${r ? r[0] + '–' + r[1] : '<small>tap to add score</small>'}</span> ${esc(f.away)}</div>`;
+      : `<div class="result" onclick="editResult(${f.id})">${esc(f.home)} <span>${r ? r[0] + '–' + r[1] : (S && S.viewer ? 'v' : '<small>tap to add score</small>')}</span> ${esc(f.away)}</div>`;
     const mins = (Date.now() - new Date(f.ko)) / 60000;
     const state = !r ? (mins > 0 && mins < 130 ? '<span class="tag live">LIVE</span>' : '') : mins < 115 ? '<span class="tag live">LIVE</span>' : '<span class="tag">FT</span>';
     return `<div class="card"><div class="meta"><span>${esc(fmt(f.ko))}</span><span>${state}${f.comp ? ` <span class="tag">${esc(f.comp)}</span>` : ''}</span></div>
@@ -504,13 +505,14 @@ function renderReveal(D = S, ro = false) {
   if (!resultEdit) refreshTimer = setInterval(load, 60000);
   // Store the Bookie's picks once, so the season page can show who beat him
   const bk = players.find(p => p.name === BOOKIE);
-  if (bk && !bookieSent && !DEMO) { bookieSent = true; api('bookie', { scores: { ...bk.scores, odds: Object.fromEntries(D.fixtures.filter(f => f.oh && f.od && f.oa).map(f => [f.id, [f.oh, f.od, f.oa]])) } }).catch(() => { bookieSent = false; }); }
+  if (bk && !bookieSent && !DEMO && !S.viewer) { bookieSent = true; api('bookie', { scores: { ...bk.scores, odds: Object.fromEntries(D.fixtures.filter(f => f.oh && f.od && f.oa).map(f => [f.id, [f.oh, f.od, f.oa]])) } }).catch(() => { bookieSent = false; }); }
 }
 function stepRowR(side, name, v) {
   return `<div class="row"><div class="team">${esc(name)}</div><div class="stepper">
     <button onclick="stepR(${side},-1)">−</button><div class="num">${v}</div><button onclick="stepR(${side},1)">+</button></div></div>`;
 }
 function editResult(id) {
+  if (S && S.viewer) return;
   const f = S.fixtures.find(x => x.id === id);
   resultEdit = { id, h: isNum(f.rh) ? f.rh : 0, a: isNum(f.ra) ? f.ra : 0 };
   clearInterval(refreshTimer); renderReveal();
@@ -811,8 +813,9 @@ async function renderChat() {
   try { CHAT = await api('chat'); } catch (e) { if (!CHAT) { $app.innerHTML = `<div class="notice bad">Couldn't load the chat (${esc(e.message)}).</div>`; return; } }
   if (VIEW !== 'chat') return;
   drawChat();
+  if (S && S.viewer) $bar.hidden = true; else {
   $bar.hidden = false;
-  $bar.innerHTML = `<div class="chatbar"><input id="msg" maxlength="500" placeholder="Say something about Week ${CHAT.round}…" autocomplete="off" onkeydown="if(event.key==='Enter')sendMsg()"><button class="btn" onclick="sendMsg()">Send</button></div>`;
+  $bar.innerHTML = `<div class="chatbar"><input id="msg" maxlength="500" placeholder="Say something about Week ${CHAT.round}…" autocomplete="off" onkeydown="if(event.key==='Enter')sendMsg()"><button class="btn" onclick="sendMsg()">Send</button></div>`; }
   refreshTimer = setInterval(async () => { try { CHAT = await api('chat'); if (VIEW === 'chat') drawChat(); } catch (e) {} }, 30000);
 }
 function drawChat() {
