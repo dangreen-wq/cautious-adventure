@@ -88,6 +88,8 @@
   .msg:first-of-type{border-top:0}
   .msg .txt{white-space:pre-wrap;word-break:break-word}
   .spin{padding:40px;text-align:center;color:var(--muted)}
+  .upd{font-size:13px;color:var(--muted);text-align:right;margin:0 2px 8px;cursor:pointer}
+  .tag.live{background:#c62828;color:#fff;border-color:#c62828}
 </style>
 </head>
 <body>
@@ -147,6 +149,7 @@ async function load() {
   if (!token && !DEMO) { showError('This link is missing its player code. Use the personal link you were sent.'); return; }
   try {
     S = await api('state');
+    fixNames(S.fixtures);
     if (S.mine && !editing) draft = clone(S.mine);
     render();
   } catch (e) {
@@ -365,6 +368,16 @@ function bookiePick(mat) {
   return best;
 }
 
+/* ===== Team codes (what Dan types in SharePoint) → display names ===== */
+const CODES = {ARS:'Arsenal',AVL:'Aston Villa',BOU:'Bournemouth',BRE:'Brentford',BHA:'Brighton',BUR:'Burnley',CHE:'Chelsea',COV:'Coventry',
+  CRY:'Crystal Palace',EVE:'Everton',FUL:'Fulham',HUL:'Hull',IPS:'Ipswich',LEE:'Leeds',LIV:'Liverpool',MCI:'Man City',MUN:'Man Utd',NEW:'Newcastle',
+  FOREST:'Nottm Forest',NFO:'Nottm Forest',SUN:'Sunderland',TOT:'Spurs',WHU:'West Ham',WOL:'Wolves',
+  SAINTS:'Southampton',BORO:'Middlesbrough',LEI:'Leicester',SHU:'Sheff Utd',SHW:'Sheff Wed',WBA:'West Brom',
+  NOR:'Norwich',WAT:'Watford',MIL:'Millwall',BRC:'Bristol City',BLB:'Blackburn',STO:'Stoke',SWA:'Swansea',QPR:'QPR',PRE:'Preston',POR:'Portsmouth',
+  OXF:'Oxford',DER:'Derby',CHA:'Charlton',WRE:'Wrexham',BIR:'Birmingham',LUT:'Luton',PLY:'Plymouth',CAR:'Cardiff'};
+const teamName = t => CODES[String(t || '').trim().toUpperCase()] || t;
+function fixNames(list) { (list || []).forEach(f => { f.home = teamName(f.home); f.away = teamName(f.away); }); return list; }
+
 /* ===== Match bookmaker odds (from the round) to our fixtures ===== */
 const ALIAS = {'man utd':'manchester united','man united':'manchester united','man city':'manchester city','spurs':'tottenham hotspur','tottenham':'tottenham hotspur',
   'wolves':'wolverhampton wanderers','nottm forest':'nottingham forest','notts forest':'nottingham forest','forest':'nottingham forest','brighton':'brighton and hove albion',
@@ -446,7 +459,9 @@ function renderReveal(D = S, ro = false) {
          <div class="row"><button class="btn ghost" style="flex:1" onclick="resultEdit=null;renderReveal()">Cancel</button>
          <button class="btn" style="flex:1" onclick="saveResult()">${busy?'Saving…':'Save score'}</button></div>`
       : `<div class="result" onclick="editResult(${f.id})">${esc(f.home)} <span>${r ? r[0] + '–' + r[1] : '<small>tap to add score</small>'}</span> ${esc(f.away)}</div>`;
-    return `<div class="card"><div class="meta"><span>${esc(fmt(f.ko))}</span>${f.comp ? `<span class="tag">${esc(f.comp)}</span>` : ''}</div>
+    const mins = (Date.now() - new Date(f.ko)) / 60000;
+    const state = !r ? (mins > 0 && mins < 130 ? '<span class="tag live">LIVE</span>' : '') : mins < 115 ? '<span class="tag live">LIVE</span>' : '<span class="tag">FT</span>';
+    return `<div class="card"><div class="meta"><span>${esc(fmt(f.ko))}</span><span>${state}${f.comp ? ` <span class="tag">${esc(f.comp)}</span>` : ''}</span></div>
       ${resultBox}${odds}<table>${rows}</table></div>`;
   }).join('');
 
@@ -480,8 +495,9 @@ function renderReveal(D = S, ro = false) {
   </table>${hasModel ? `<div class="muted small" style="margin-top:6px">EV = how good your picks were before kick-off, vs The Bookie's best possible (100%).</div>` : ''}</div>` + awards + cards;
   $app.innerHTML = (ro ? `<a class="muted" href="#season">‹ Back to season</a>` : '') + html;
   if (ro) { $bar.hidden = true; return; }
-  $bar.hidden = false;
-  $bar.innerHTML = `<button class="btn ghost" onclick="load()">Refresh · auto every minute</button>`;
+  $bar.hidden = true;
+  const now = new Date(), hhmm = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  $app.insertAdjacentHTML('afterbegin', `<div class="upd" onclick="load()">Updated ${hhmm} · tap to refresh</div>`);
   if (!resultEdit) refreshTimer = setInterval(load, 60000);
   // Store the Bookie's picks once, so the season page can show who beat him
   const bk = players.find(p => p.name === BOOKIE);
@@ -530,7 +546,7 @@ async function renderSeason() {
   $bar.hidden = true; $sub.textContent = 'Season so far';
   if (!SEASON) {
     $app.innerHTML = '<div class="spin">Loading the season…</div>';
-    try { SEASON = await api('season'); } catch (e) { $app.innerHTML = `<div class="notice bad">Couldn't load the season (${esc(e.message)}).</div>`; return; }
+    try { SEASON = await api('season'); fixNames(SEASON.fixtures); } catch (e) { $app.innerHTML = `<div class="notice bad">Couldn't load the season (${esc(e.message)}).</div>`; return; }
     if (VIEW !== 'season') return;
   }
   const weeks = seasonWeeks(SEASON);
@@ -607,7 +623,7 @@ async function renderStats() {
   $bar.hidden = true; $sub.textContent = 'Stats';
   if (!SEASON) {
     $app.innerHTML = '<div class="spin">Loading the season…</div>';
-    try { SEASON = await api('season'); } catch (e) { $app.innerHTML = `<div class="notice bad">Couldn't load the stats (${esc(e.message)}).</div>`; return; }
+    try { SEASON = await api('season'); fixNames(SEASON.fixtures); } catch (e) { $app.innerHTML = `<div class="notice bad">Couldn't load the stats (${esc(e.message)}).</div>`; return; }
     if (VIEW !== 'stats') return;
   }
   const weeks = seasonWeeks(SEASON).filter(w => w.res.some(x => x.pts > 0)).sort((a, b) => a.no - b.no);
@@ -762,7 +778,12 @@ async function sendMsg() {
 /* ===== About ===== */
 function renderAbout() {
   $bar.hidden = true; $sub.textContent = 'How it works';
-  $app.innerHTML = `<div class="card about">
+  const SP = 'https://mandarinandlime.sharepoint.com/sites/TheFootballSheetAppSite';
+  const admin = S && S.player === 'Dan' ? `<div class="card about"><div class="meta"><span>Admin · only you see this</span></div>
+    <div class="line"><a href="${SP}/_layouts/15/Doc.aspx?sourcedoc=%7B965abce5-1c41-4b62-8040-a98882d0ff10%7D&action=view" target="_blank" rel="noopener">How to start a new week</a><span class="muted">guide</span></div>
+    <div class="line"><a href="${SP}/Lists/Fixtures/New%20week.aspx" target="_blank" rel="noopener">Fixtures · New week view</a><span class="muted">paste games</span></div>
+    <div class="line"><a href="${SP}/Lists/Rounds/AllItems.aspx" target="_blank" rel="noopener">Rounds</a><span class="muted">open / close weeks</span></div></div>` : '';
+  $app.innerHTML = admin + `<div class="card about">
     <p>Each week Dan sets ten games: Premier League from Friday to Sunday, topped up with Saints or Boro. You predict the score of every one.</p>
     <p><b>Your link is your login.</b> Save it to your Home Screen (Share → Add to Home Screen) and keep it to yourself: anyone with it can pick as you.</p>
     <h3>Picking</h3>
