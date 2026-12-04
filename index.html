@@ -202,7 +202,7 @@ function renderPicker() {
   const fx = S.fixtures;
   let html = '';
   if (editing) html += `<div class="notice warn">Editing your picks. Your lock time doesn't change: ${lockText()}</div>`;
-  else if (!S.mine && (S.submitted || []).length && (S.submitted || []).length >= (S.playerCount || 0) - 1) html += `<div class="notice warn"><b>${esc((S.submitted || []).join(', '))} and The Sheet are waiting on you.</b> Picks close at first kick-off.</div>`;
+  else if (!S.mine && (S.submitted || []).length && (S.submitted || []).length >= (S.playerCount || 0) - 1) html += `<div class="notice warn"><b>${esc((S.submitted || []).join(', '))} and The Sheet are waiting on you${S.player === 'Nick' ? ', Tardy Hardy strikes (again)' : ''}.</b> Picks close at first kick-off.</div>`;
   if (!editing) html += `<div class="notice">Pick all ${fx.length} scores, then submit. You can fix typos for ${LOCK_MINUTES} minutes after submitting.</div>`;
   for (const f of fx) {
     const d = draft[f.id] || [null,null];
