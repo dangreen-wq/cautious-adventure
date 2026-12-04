@@ -78,7 +78,7 @@
   .tabs{display:flex;gap:4px;padding:4px 8px 2px}
   .tabs a{flex:1 1 auto;text-align:center;padding:9px 4px;white-space:nowrap;border-radius:10px;background:var(--card2);color:var(--text);text-decoration:none;font-weight:600;font-size:13px;border:1px solid var(--line);min-width:0}
   .nwrow{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 4px;border-bottom:1px solid var(--line)}.nwrow label{display:flex;align-items:center;gap:8px;flex:1}.nwrow input[type=checkbox]{width:20px;height:20px}.nwrow:not(.on){opacity:.6}
-  .sut{white-space:nowrap}.sin{width:34px;height:34px;text-align:center;font-size:17px;border:1px solid var(--line);border-radius:8px;margin:0 3px}
+  .sut{white-space:nowrap}.ssrc{margin-left:4px;font-size:13px;height:34px;border:1px solid var(--line);border-radius:8px;background:#fff}.sin{width:34px;height:34px;text-align:center;font-size:17px;border:1px solid var(--line);border-radius:8px;margin:0 3px}
   .banner{width:100%;display:block;border-radius:14px;margin:10px 0 4px}
   .pl{font-weight:800;white-space:nowrap}.pl.up{color:#1a7f37}.pl.dn{color:#c62828}
   .tabs a.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
@@ -850,6 +850,7 @@ async function sendMsg() {
 const PREF = ['COV','IPS','CHE','CRY','HUL','FOREST','LIV','SUN','MCI','LEE','AVL','EVE','BOU','BHA','BRE','ARS','NEW','MUN','TOT','FUL','SAINTS','BORO'];
 const toCode = name => PREF.find(k => sameTeam(CODES[k], name)) || Object.keys(CODES).find(k => sameTeam(CODES[k], name)) || name;
 let NW = null;
+const srcSel = (id, v) => `<select class="ssrc" data-id="${id}">${['Sutton', 'Copilot'].map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
 const scoreIn = (id, side, v) => `<input class="sin" inputmode="numeric" maxlength="2" data-id="${id}" data-s="${side}" value="${v ?? ''}">`;
 async function renderNewWeek() {
   $bar.hidden = true; $sub.textContent = 'Set up next week';
@@ -877,7 +878,7 @@ function drawNewWeek() {
     const sel = on.has(e.id);
     return head + `<div class="nwrow ${sel ? 'on' : ''}"><label><input type="checkbox" ${sel ? 'checked' : ''} onchange="nwToggle('${e.id}')">
       <b>${esc(toCode(e.home_team))}</b> v <b>${esc(toCode(e.away_team))}</b> <span class="muted small">${esc(fmtT(e.commence_time))}${e.comp === 'Champ' ? ' · Champ' : ''}</span></label>
-      ${sel ? `<span class="sut">${scoreIn(e.id, 'h', e.sh)}–${scoreIn(e.id, 'a', e.sa)}</span>` : ''}</div>`;
+      ${sel ? `<span class="sut">${scoreIn(e.id, 'h', e.sh)}–${scoreIn(e.id, 'a', e.sa)}${srcSel(e.id, e.src || (e.comp === 'Champ' ? 'Copilot' : 'Sutton'))}</span>` : ''}</div>`;
   }).join('');
   $app.innerHTML = `<a class="muted" href="#about">‹ Back</a>
     <div class="card"><b>Week ${next}</b> <span class="muted small">· ${on.size} game${on.size === 1 ? '' : 's'} ticked</span>
@@ -885,6 +886,7 @@ function drawNewWeek() {
     ${rows || '<div class="muted">No games found in the next 10 days.</div>'}</div>
     ${open ? `<div class="notice">Opening Week ${next} closes Week ${S.round}.${pending ? ` ${pending} game${pending === 1 ? '' : 's'} there still need${pending === 1 ? 's' : ''} a final score; ${pending === 1 ? 'it' : 'they'}'ll still be filled in automatically.` : ''}</div>` : ''}
     <button class="btn" style="width:100%;margin:6px 0 24px" ${on.size ? '' : 'disabled'} onclick="nwOpen()">Open Week ${next} with ${on.size} games</button>`;
+  $app.querySelectorAll('.ssrc').forEach(i => i.onchange = () => { NW.list.find(x => x.id === i.dataset.id).src = i.value; });
   $app.querySelectorAll('.sin').forEach(i => i.oninput = () => { const e = NW.list.find(x => x.id === i.dataset.id); const v = i.value.replace(/\D/g, ''); i.value = v; e['s' + i.dataset.s] = v === '' ? null : +v; });
 }
 function nwToggle(id) { NW.on.has(id) ? NW.on.delete(id) : NW.on.add(id); drawNewWeek(); }
@@ -898,7 +900,7 @@ async function nwOpen() {
     const sut = picked.filter(e => isNum(e.sh) && isNum(e.sa));
     S = await api('state'); fixNames(S.fixtures);
     if (sut.length && S.fixtures) {
-      const scores = sut.map(e => { const f = S.fixtures.find(f => Math.abs(new Date(f.ko) - new Date(e.commence_time)) < 60000 && sameTeam(f.home, e.home_team)); return f && { id: f.id, h: e.sh, a: e.sa }; }).filter(Boolean);
+      const scores = sut.map(e => { const f = S.fixtures.find(f => Math.abs(new Date(f.ko) - new Date(e.commence_time)) < 60000 && sameTeam(f.home, e.home_team)); return f && { id: f.id, h: e.sh, a: e.sa, src: e.src || (e.comp === 'Champ' ? 'Copilot' : 'Sutton') }; }).filter(Boolean);
       if (scores.length) await api('sutton', { scores });
     }
     SEASON = null; busy = false; location.hash = 'week';
@@ -910,13 +912,13 @@ function renderSutton() {
   if (S.status === 'noround') { $app.innerHTML = '<div class="notice">No week is open.</div>'; return; }
   const fx = S.fixtures || [];
   $app.innerHTML = `<a class="muted" href="#about">‹ Back</a><div class="card"><b>Week ${S.round}</b><div class="muted small" style="margin:4px 0 6px">Type Sutton's score for each game. Blank rows are left as they are.</div>
-    ${fx.map(f => `<div class="nwrow on"><span><b>${esc(f.home)}</b> v <b>${esc(f.away)}</b></span><span class="sut">${scoreIn(f.id, 'h', S.revealed ? f.sh : '')}–${scoreIn(f.id, 'a', S.revealed ? f.sa : '')}</span></div>`).join('')}</div>
+    ${fx.map(f => `<div class="nwrow on"><span><b>${esc(f.home)}</b> v <b>${esc(f.away)}</b></span><span class="sut">${scoreIn(f.id, 'h', S.revealed ? f.sh : '')}–${scoreIn(f.id, 'a', S.revealed ? f.sa : '')}${srcSel(f.id, f.comp === 'Champ' ? 'Copilot' : 'Sutton')}</span></div>`).join('')}</div>
     <button class="btn" style="width:100%;margin:6px 0 24px" onclick="saveSutton()">Save Sutton's scores</button>`;
 }
 async function saveSutton() {
   if (busy) return;
   const v = {}; $app.querySelectorAll('.sin').forEach(i => { const n = i.value.trim(); if (n !== '') (v[i.dataset.id] = v[i.dataset.id] || {})[i.dataset.s] = +n; });
-  const scores = Object.entries(v).filter(([, s]) => isNum(s.h) && isNum(s.a)).map(([id, s]) => ({ id: +id, h: s.h, a: s.a }));
+  const scores = Object.entries(v).filter(([, s]) => isNum(s.h) && isNum(s.a)).map(([id, s]) => ({ id: +id, h: s.h, a: s.a, src: ($app.querySelector(`.ssrc[data-id="${id}"]`) || {}).value || 'Sutton' }));
   if (!scores.length) return alert('Nothing to save.');
   busy = true; const b = $app.querySelector('.btn'); b.disabled = true; b.textContent = 'Saving…';
   try { await api('sutton', { scores }); b.textContent = `Saved ${scores.length} ✓`; } catch (e) { alert("Didn't save: " + e.message); b.disabled = false; b.textContent = "Save Sutton's scores"; }
