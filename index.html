@@ -469,37 +469,61 @@ async function drawWinChart(D, players, winNow) {
   WC.html = winChartSvg(pts, players.map(p => p.name));
   const el = document.getElementById('wcchart'); if (el) el.innerHTML = WC.html;
 }
+function wcPath(P) {                                         // smooth monotone curve through the points (no overshoot)
+  const n = P.length; if (n < 2) return '';
+  const d = [], m = [];
+  for (let i = 0; i < n - 1; i++) d.push((P[i + 1][1] - P[i][1]) / ((P[i + 1][0] - P[i][0]) || 1));
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+  for (let i = 0; i < n - 1; i++) { if (d[i] === 0) { m[i] = m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b; if (s > 9) { const t = 3 / Math.sqrt(s); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; } }
+  let s = `M${P[0][0].toFixed(1)},${P[0][1].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) { const dx = (P[i + 1][0] - P[i][0]) / 3;
+    s += ` C${(P[i][0] + dx).toFixed(1)},${(P[i][1] + m[i] * dx).toFixed(1)} ${(P[i + 1][0] - dx).toFixed(1)},${(P[i + 1][1] - m[i + 1] * dx).toFixed(1)} ${P[i + 1][0].toFixed(1)},${P[i + 1][1].toFixed(1)}`; }
+  return s;
+}
 function winChartSvg(pts, names) {
-  const W = 340, H = 180, L = 30, R = 78, T = 10, B = 22, n = pts.length;
-  const top = Math.min(100, Math.max(50, Math.ceil(Math.max(...pts.flatMap(p => names.map(nm => p.win[nm] || 0))) / 25) * 25));
-  const x = i => L + (n < 2 ? 0 : i * (W - L - R) / (n - 1)), y = v => T + (top - v) * (H - T - B) / top;
-  const grid = Array.from({ length: top / 25 + 1 }, (_, k) => k * 25).map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end" class="ax">${v}%</text>`).join('');
+  const W = 340, H = 140, L = 28, R = 74, T = 8, B = 18, n = pts.length;
+  const all = pts.flatMap(p => names.map(nm => p.win[nm] || 0));
+  const span0 = Math.max(...all) - Math.min(...all), step = span0 > 40 ? 10 : 5;
+  const lo = Math.max(0, Math.floor((Math.min(...all) - 2) / step) * step), hi = Math.min(100, Math.max(lo + 2 * step, Math.ceil((Math.max(...all) + 2) / step) * step));
+  const x = i => L + (n < 2 ? 0 : i * (W - L - R) / (n - 1)), y = v => T + (hi - v) * (H - T - B) / (hi - lo);
+  WC.geo = { W, L, R, T, B, H, n };
+  const every = (hi - lo) / step > 6 ? 2 : 1; let grid = '';
+  for (let v = lo, k = 0; v <= hi; v += step, k++) if (k % every === 0) grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="${v === lo ? 1 : 0.6}" ${v === lo ? '' : 'stroke-dasharray="1 3"'}/><text x="${L - 5}" y="${y(v) + 3}" text-anchor="end" class="ax">${v}%</text>`;
   const day = t => new Date(t).toLocaleDateString([], { weekday: 'short' });
-  let ticks = ''; pts.forEach((p, i) => { if (i === 0 || day(p.t) !== day(pts[i - 1].t)) ticks += `<text x="${x(i)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : 'middle'}" class="ax">${day(p.t)}</text>`; });
-  const lines = names.map(nm => `<polyline fill="none" stroke="${WC_COL[nm] || '#888'}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts.map((p, i) => `${x(i).toFixed(1)},${y(p.win[nm] || 0).toFixed(1)}`).join(' ')}"/>`).join('');
-  // end labels, nudged apart so they don't overlap
-  const ends = names.map(nm => ({ nm, v: pts[n - 1].win[nm] || 0 })).sort((a, b) => b.v - a.v);
+  let ticks = ''; pts.forEach((p, i) => { if (i === 0 || day(p.t) !== day(pts[i - 1].t)) ticks += `<text x="${x(i)}" y="${H - 4}" text-anchor="${i === 0 ? 'start' : 'middle'}" class="ax">${day(p.t)}</text>`; });
+  const last = pts[n - 1].win, leader = names.slice().sort((a, b) => (last[b] || 0) - (last[a] || 0))[0], me = S && S.player;
+  const order = names.slice().sort((a, b) => (a === me) - (b === me) || (a === leader) - (b === leader));   // you and the leader drawn on top
+  const col = nm => WC_COL[nm] || '#888';
+  const defs = names.map((nm, k) => `<linearGradient id="wcg${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col(nm)}" stop-opacity=".28"/><stop offset="1" stop-color="${col(nm)}" stop-opacity="0"/></linearGradient>`).join('')
+    + `<filter id="wcglow" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
+  const anim = !WC.drawn; WC.drawn = true;
+  const lines = order.map(nm => { const k = names.indexOf(nm), P = pts.map((p, i) => [x(i), y(p.win[nm] || 0)]), d = wcPath(P);
+    const hl = nm === me || nm === leader, area = nm === leader ? `<path d="${d} L${x(n - 1)},${y(lo)} L${x(0)},${y(lo)} Z" fill="url(#wcg${k})" stroke="none"/>` : '';
+    return area + `<path d="${d}" fill="none" stroke="${col(nm)}" stroke-width="${hl ? 3 : 2}" stroke-linecap="round" stroke-linejoin="round" ${hl ? 'filter="url(#wcglow)"' : 'opacity=".85"'} pathLength="1" class="${anim ? 'wcdraw' : ''}"/>`; }).join('');
+  const ends = names.map(nm => ({ nm, v: last[nm] || 0 })).sort((a, b) => b.v - a.v);
   let prev = -99; ends.forEach(e => { e.y = Math.max(y(e.v) + 3.5, prev + 11); prev = e.y; });
   const over = ends[ends.length - 1].y - (H - B + 2); if (over > 0) ends.forEach(e => e.y -= over);
-  const labels = ends.map(e => `<circle cx="${x(n - 1)}" cy="${y(e.v)}" r="3" fill="${WC_COL[e.nm] || '#888'}" stroke="var(--card)" stroke-width="2"/><text x="${x(n - 1) + 8}" y="${e.y}" class="lab">${esc(e.nm === BOOKIE ? 'Bookie' : e.nm)} ${Math.round(e.v)}%</text>`).join('');
-  const legend = names.map(nm => `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><i style="width:10px;height:3px;border-radius:2px;background:${WC_COL[nm] || '#888'};display:inline-block"></i>${esc(nm === BOOKIE ? 'Bookie' : nm)}</span>`).join('');
-  WC.pts = pts; WC.names = names;
-  return `<div class="meta"><span>Chance to win the week</span><span>${n > 2 ? 'every 15 min during games' : 'moves once games start'}</span></div>
-    <div class="small muted" style="margin:2px 0 4px">${legend}</div>
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;touch-action:pan-y" onpointermove="wcHover(evt,this)" onpointerleave="wcHover(null,this)">
-      <style>.ax{font-size:9px;fill:var(--muted)}.lab{font-size:10px;fill:var(--text);font-weight:600}</style>
+  const labels = ends.map(e => `<circle cx="${x(n - 1)}" cy="${y(e.v)}" r="${e.nm === leader ? 4.5 : 3.5}" fill="${col(e.nm)}" stroke="#fff" stroke-width="2"/><text x="${x(n - 1) + 9}" y="${e.y}" class="lab" ${e.nm === me ? 'font-weight="800"' : ''}>${esc(e.nm === BOOKIE ? 'Bookie' : e.nm)} ${Math.round(e.v)}%</text>`).join('');
+  WC.pts = pts; WC.names = names; WC.y = y;
+  return `<div class="meta" style="margin-bottom:2px"><span>Chance to win the week</span><span>${n > 2 ? 'every 15 min during games' : 'moves once games start'}</span></div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;touch-action:pan-y;overflow:visible" onpointermove="wcHover(evt,this)" onpointerleave="wcHover(null,this)">
+      <defs>${defs}</defs>
+      <style>.ax{font-size:8.5px;fill:var(--muted)}.lab{font-size:10px;fill:var(--text);font-weight:600}.wcdraw{stroke-dasharray:1;stroke-dashoffset:1;animation:wcd 1.4s cubic-bezier(.3,.7,.2,1) forwards}@keyframes wcd{to{stroke-dashoffset:0}}</style>
       ${grid}${ticks}${lines}${labels}<g class="wch"></g></svg>
-    <div class="small muted wctip" style="min-height:1.3em">Tap or hover the chart for the numbers at that moment.</div>`;
+    <div class="small muted wctip" style="min-height:1.3em;margin-top:2px">Tap the chart for the numbers at any moment.</div>`;
 }
 function wcHover(evt, svg) {
   const g = svg.querySelector('.wch'), tip = svg.parentNode.querySelector('.wctip');
   if (!evt || !WC.pts) { g.innerHTML = ''; return; }
-  const r = svg.getBoundingClientRect(), W = 340, L = 30, R = 78, n = WC.pts.length;
+  const { W, L, R, T, B, H, n } = WC.geo, r = svg.getBoundingClientRect();
   const px = (evt.clientX - r.left) * W / r.width, i = Math.max(0, Math.min(n - 1, Math.round((px - L) / ((W - L - R) / Math.max(1, n - 1)))));
   const xi = L + (n < 2 ? 0 : i * (W - L - R) / (n - 1)), p = WC.pts[i];
-  g.innerHTML = `<line x1="${xi}" x2="${xi}" y1="10" y2="158" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2 2"/>`;
+  g.innerHTML = `<line x1="${xi}" x2="${xi}" y1="${T}" y2="${H - B}" stroke="var(--text)" stroke-opacity=".35" stroke-width="1"/>` +
+    WC.names.map(nm => `<circle cx="${xi}" cy="${WC.y(p.win[nm] || 0)}" r="3.5" fill="${WC_COL[nm] || '#888'}" stroke="#fff" stroke-width="1.5"/>`).join('');
   const when = p.now ? 'Now' : i === 0 ? 'Before kick-off' : new Date(p.t).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
-  tip.innerHTML = `<b style="color:var(--text)">${when}</b> · ` + WC.names.map(nm => ({ nm, v: p.win[nm] || 0 })).sort((a, b) => b.v - a.v).map(e => `${esc(e.nm === BOOKIE ? 'Bookie' : e.nm)} ${Math.round(e.v)}%`).join(' · ');
+  tip.innerHTML = `<b style="color:var(--text)">${when}</b> · ` + WC.names.map(nm => ({ nm, v: p.win[nm] || 0 })).sort((a, b) => b.v - a.v).map(e => `<span style="white-space:nowrap"><i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${WC_COL[e.nm] || '#888'};margin-right:3px"></i>${esc(e.nm === BOOKIE ? 'Bookie' : e.nm)} ${Math.round(e.v)}%</span>`).join(' · ');
 }
 
 function renderReveal(D = S, ro = false) {
