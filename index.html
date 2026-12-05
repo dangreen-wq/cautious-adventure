@@ -76,7 +76,7 @@
   .av{width:28px;height:28px;display:block;border-radius:50%;object-fit:cover}
   .lb .av{width:34px;height:34px}
   .tabs{display:flex;gap:4px;padding:4px 8px 2px}
-  .tabs a{flex:1 1 auto;text-align:center;padding:9px 4px;white-space:nowrap;border-radius:10px;background:var(--card2);color:var(--text);text-decoration:none;font-weight:600;font-size:13px;border:1px solid var(--line);min-width:0}
+  .tabs a{flex:1 1 auto;text-align:center;padding:9px 2px;white-space:nowrap;border-radius:10px;background:var(--card2);color:var(--text);text-decoration:none;font-weight:600;font-size:13px;border:1px solid var(--line);min-width:0}
   .nwrow{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 4px;border-bottom:1px solid var(--line)}.nwrow label{display:flex;align-items:center;gap:8px;flex:1}.nwrow input[type=checkbox]{width:20px;height:20px}.nwrow:not(.on){opacity:.6}
   .sut{white-space:nowrap}.ssrc{margin-left:4px;font-size:13px;height:34px;border:1px solid var(--line);border-radius:8px;background:#fff}.sin{width:34px;height:34px;text-align:center;font-size:17px;border:1px solid var(--line);border-radius:8px;margin:0 3px}
   .banner{width:100%;display:block;border-radius:14px;margin:10px 0 4px}
@@ -103,7 +103,7 @@
   <h1>TGO Football Sheet</h1>
   <div class="sub" id="sub">&nbsp;</div>
 </header>
-<nav class="tabs" id="tabs"><a href="#week" data-v="week">Week</a><a href="#season" data-v="season">Season</a><a href="#stats" data-v="stats">Stats</a><a href="#chat" data-v="chat">Chat</a><a href="#about" data-v="about">About</a><a href="#bets" data-v="bets">Bookies</a></nav>
+<nav class="tabs" id="tabs"><a href="#week" data-v="week">Week</a><a href="#season" data-v="season">Season</a><a href="#stats" data-v="stats">Stats</a><a href="#sides" data-v="sides">Sides</a><a href="#chat" data-v="chat">Chat</a><a href="#about" data-v="about">About</a><a href="#bets" data-v="bets">Bookies</a></nav>
 <main id="app"><div class="spin">Loading…</div></main>
 <div class="bar" id="bar" hidden></div>
 
@@ -182,6 +182,7 @@ function render() {
   if (VIEW === 'chat') return renderChat();
   if (VIEW === 'stats') return renderStats();
   if (VIEW === 'bets') return renderBets();
+  if (VIEW === 'sides') return renderSides();
   if (VIEW === 'newweek') return renderNewWeek();
   if (VIEW === 'sutton') return renderSutton();
   if (VIEW.startsWith('round-')) return renderPast(+VIEW.slice(6));
@@ -926,6 +927,100 @@ async function saveSutton() {
   busy = false;
 }
 
+/* ===== Sides: season-long draft for Dan, Nick and Gunnar ===== */
+const SIDE_ORDER = ['Dan','Nick','Gunnar','Nick','Gunnar','Dan','Gunnar','Dan','Nick','Dan','Nick','Gunnar','Nick','Gunnar','Dan','Gunnar','Dan','Nick'];   // must match the flow
+const SIDE_TURN_H = 12;
+const PL_CLUBS = ['Arsenal','Aston Villa','Bournemouth','Brentford','Brighton','Chelsea','Coventry','Crystal Palace','Everton','Fulham','Hull','Ipswich','Leeds','Liverpool','Man City','Man Utd','Newcastle','Nottingham Forest','Sunderland','Tottenham'];
+const CH_CLUBS = ['Birmingham','Blackburn','Bolton','Bristol City','Burnley','Cardiff','Charlton','Derby','Lincoln','Middlesbrough','Millwall','Norwich','Portsmouth','Preston','QPR','Sheffield United','Southampton','Stoke','Swansea','Watford','West Brom','West Ham','Wolves','Wrexham'];
+// rank = the order the auto-pick works down (favourite first); options are shown alphabetically
+const MARKETS = [
+  { name: 'Premier League winner', settles: 'May', opts: PL_CLUBS,
+    rank: ['Arsenal','Man City','Liverpool','Chelsea','Brighton','Man Utd','Aston Villa','Tottenham','Newcastle','Brentford','Leeds','Everton','Bournemouth','Fulham','Nottingham Forest','Hull','Sunderland','Ipswich','Coventry','Crystal Palace'] },
+  { name: 'First relegated', settles: 'spring', opts: PL_CLUBS,
+    rank: ['Crystal Palace','Sunderland','Hull','Man Utd','Coventry','Ipswich','Fulham','Nottingham Forest','Tottenham','Everton','Bournemouth','Leeds','Newcastle','Aston Villa','Brentford','Liverpool','Chelsea','Brighton','Man City','Arsenal'] },
+  { name: 'Next manager sacked', settles: 'any time', other: true,
+    opts: ['Mikel Arteta (Arsenal)','Unai Emery (Aston Villa)','Marco Rose (Bournemouth)','Keith Andrews (Brentford)','Fabian Hürzeler (Brighton)','Xabi Alonso (Chelsea)','Frank Lampard (Coventry)','Thomas Frank (Crystal Palace)','David Moyes (Everton)','Álvaro Arbeloa (Fulham)','Sergej Jakirović (Hull)',"Gary O'Neil (Ipswich)",'Daniel Farke (Leeds)','Andoni Iraola (Liverpool)','Enzo Maresca (Man City)','Mauricio Pochettino (Man Utd)','Matthias Jaissle (Newcastle)','Oliver Glasner (Nottingham Forest)','Régis Le Bris (Sunderland)','Roberto De Zerbi (Tottenham)'],
+    rank: ['Régis Le Bris (Sunderland)','Oliver Glasner (Nottingham Forest)','Matthias Jaissle (Newcastle)','Xabi Alonso (Chelsea)','Álvaro Arbeloa (Fulham)',"Gary O'Neil (Ipswich)",'Frank Lampard (Coventry)','Enzo Maresca (Man City)','David Moyes (Everton)','Roberto De Zerbi (Tottenham)','Sergej Jakirović (Hull)','Daniel Farke (Leeds)','Andoni Iraola (Liverpool)','Marco Rose (Bournemouth)','Keith Andrews (Brentford)','Unai Emery (Aston Villa)','Fabian Hürzeler (Brighton)','Thomas Frank (Crystal Palace)','Mauricio Pochettino (Man Utd)','Mikel Arteta (Arsenal)'] },
+  { name: 'Championship winner', settles: 'May', opts: CH_CLUBS,
+    rank: ['Middlesbrough','Wolves','West Ham','West Brom','Southampton','Swansea','Burnley','Birmingham','Norwich','Millwall','Stoke','QPR','Bristol City','Wrexham','Sheffield United','Charlton','Lincoln','Bolton','Blackburn','Watford','Portsmouth','Cardiff','Preston','Derby'] },
+  { name: 'Golden Boot', settles: 'May', other: true,
+    opts: ['Erling Haaland','Alexander Isak','João Pedro','Nicolas Jackson','Morgan Rogers','Marcus Tavernier','Rayan Cherki','Bukayo Saka','Viktor Gyökeres','Kai Havertz','Bruno Fernandes','Brian Brobbey','Dominic Calvert-Lewin','Kevin Schade','Igor Thiago','Hugo Ekitike','Antoine Semenyo','Ollie Watkins','Danny Welbeck','Nick Woltemade','Eli Junior Kroupi','Cole Palmer'].sort((a, b) => a.localeCompare(b)),
+    rank: ['Erling Haaland','Alexander Isak','João Pedro','Nicolas Jackson','Morgan Rogers','Viktor Gyökeres','Igor Thiago','Rayan Cherki','Marcus Tavernier','Bukayo Saka','Hugo Ekitike','Antoine Semenyo','Ollie Watkins','Cole Palmer','Brian Brobbey','Dominic Calvert-Lewin','Kai Havertz','Bruno Fernandes','Kevin Schade','Nick Woltemade','Danny Welbeck','Eli Junior Kroupi'] },
+  { name: 'FA Cup winner', settles: 'May', other: true, opts: [...PL_CLUBS, ...CH_CLUBS].sort((a, b) => a.localeCompare(b)),
+    rank: ['Man City','Arsenal','Liverpool','Chelsea','Man Utd','Brighton','Newcastle','Tottenham','Aston Villa','Brentford','Bournemouth','Everton','Leeds','Fulham','Nottingham Forest','Crystal Palace','Sunderland','Hull','Ipswich','Coventry','Middlesbrough','Wolves','West Ham','West Brom','Southampton','Swansea','Burnley'] }
+];
+let SIDES = null, sideAutoTried = false, sideOther = false, sideSel = '';
+const sideKey = s => String(s || '').trim().toLowerCase();
+function sideState() {
+  const all = (SIDES && SIDES.picks) || [];
+  const draftP = all.filter(p => (p.seq || 0) > 0).sort((a, b) => a.seq - b.seq);
+  const n = draftP.length;
+  const last = n ? draftP[n - 1].at : SIDES.start;
+  const due = new Date(Math.min(new Date(last).getTime() + SIDE_TURN_H * 3600000, new Date(SIDES.deadline).getTime()));
+  return { all, draftP, n, done: n >= 18, turn: SIDE_ORDER[n], market: Math.floor(n / 3), due,
+           started: Date.now() >= new Date(SIDES.start).getTime(),
+           overdue: n < 18 && (Date.now() > new Date(last).getTime() + SIDE_TURN_H * 3600000 || Date.now() > new Date(SIDES.deadline).getTime()) };
+}
+function takenIn(m) { return new Set(sideState().draftP.filter(p => +p.m === m).map(p => sideKey(p.pick))); }
+function leftFmt(ms) { if (ms <= 0) return 'time up'; const h = Math.floor(ms / 3600000), mi = Math.floor(ms % 3600000 / 60000); return h ? `${h}h ${mi}m` : `${mi}m`; }
+async function renderSides() {
+  $bar.hidden = true; $sub.textContent = 'Sides · season-long side bets';
+  if (!SIDES) $app.innerHTML = '<div class="spin">Loading…</div>';
+  try { SIDES = await api('sides'); } catch (e) { if (!SIDES) { $app.innerHTML = `<div class="notice bad">Couldn't load Sides (${esc(e.message)}).</div>`; return; } }
+  const st = sideState();
+  if (st.overdue && st.started && !sideAutoTried) {        // whoever opens the app first makes the late pick
+    sideAutoTried = true;
+    const t = takenIn(st.market), pick = MARKETS[st.market].rank.find(o => !t.has(sideKey(o)));
+    try { await api('sidepick', { market: String(st.market), pick, auto: true }); SIDES = await api('sides'); } catch (e) {}
+  }
+  drawSides();
+}
+function drawSides() {
+  const st = sideState(), me = S && S.player, canPick = !S.viewer && !st.done && st.started && st.turn === me;
+  const res = st.all.filter(p => p.p === 'RESULT'), bk = st.all.filter(p => p.p === BOOKIE);
+  const score = { Dan: 0, Nick: 0, Gunnar: 0 };
+  res.forEach(r => { const w = st.draftP.filter(p => +p.m === +r.m && sideKey(p.pick) === sideKey(r.pick)); w.forEach(p => score[p.p] += 1 / w.length); });
+  let html = '';
+  if (!st.started) html += `<div class="notice">The draft opens ${esc(fmt(SIDES.start))}.</div>`;
+  else if (st.done) html += `<div class="notice ok">Draft complete. Now we wait for May.</div>`;
+  else if (canPick) {
+    const m = MARKETS[st.market], t = takenIn(st.market);
+    html += `<div class="card"><div class="meta"><span><b>Your pick</b> · ${esc(m.name)}</span><span>${leftFmt(st.due - Date.now())} left</span></div>
+      <select id="sidesel" class="ssrc" style="width:100%;height:46px;font-size:17px;margin:4px 0 8px" onchange="sideSel=this.value;sideOther=this.value==='__other';drawSides()">
+        <option value="">Choose…</option>${m.opts.map(o => `<option value="${esc(o)}" ${t.has(sideKey(o)) ? 'disabled' : ''} ${sideSel === o ? 'selected' : ''}>${esc(o)}${t.has(sideKey(o)) ? ' (taken)' : ''}</option>`).join('')}
+        ${m.other ? `<option value="__other" ${sideOther ? 'selected' : ''}>Someone else…</option>` : ''}</select>
+      ${sideOther ? '<input id="sideother" style="width:100%;font:inherit;padding:12px;border-radius:10px;border:1px solid var(--line);margin-bottom:8px" placeholder="Type the name">' : ''}
+      <button class="btn" onclick="sidePick()">Lock it in</button>
+      <div class="muted small" style="margin-top:6px">No take-backs once it's in.</div></div>`;
+  } else html += `<div class="notice ${st.overdue ? 'warn' : ''}"><b>${esc(st.turn)}</b> to pick: ${esc(MARKETS[st.market].name)} · ${st.overdue ? 'time up, auto-picking' : leftFmt(st.due - Date.now()) + ' left'}</div>`;
+  html += `<div class="card"><div class="meta"><span>Table</span><span>${res.length} of 6 settled</span></div><table class="lb">${
+    Object.entries(score).sort((a, b) => b[1] - a[1]).map(([p, v], i) => `<tr><td>${i + 1}</td><td>${avatar(p)}<b>${esc(p)}</b></td><td class="r big">${+v.toFixed(2)}</td></tr>`).join('')}</table></div>`;
+  MARKETS.forEach((m, i) => {
+    const ps = st.draftP.filter(p => +p.m === i), r = res.find(x => +x.m === i), b = bk.find(x => +x.m === i);
+    const slots = SIDE_ORDER.slice(i * 3, i * 3 + 3);
+    html += `<div class="card"><div class="meta"><span><b style="color:var(--text)">${i + 1}. ${esc(m.name)}</b></span><span>${r ? 'Settled' : 'Settles ' + esc(m.settles)}</span></div>${
+      slots.map((who, k) => { const p = ps[k]; const win = p && r && sideKey(p.pick) === sideKey(r.pick);
+        return `<div class="line"><span>${avatar(who)}${esc(who)}</span><span class="${win ? 'pl up' : p ? 'score' : 'muted'}">${p ? esc(p.pick) + (p.auto ? ' <span class="tag">auto</span>' : '') + (win ? ' ✓' : '') : (st.n === i * 3 + k && !st.done ? 'picking…' : '–')}</span></div>`; }).join('')}
+      ${b ? `<div class="line"><span>${avatar(BOOKIE)}The Bookie</span><span class="muted">${esc(b.pick)}</span></div>` : ''}
+      ${r ? `<div class="muted small" style="margin-top:4px">Result: ${esc(r.pick)}</div>` : ''}</div>`;
+  });
+  html += `<div class="muted small" style="margin:4px 2px 12px">Pick order was drawn at random. Rules are under About.</div>`;
+  $app.innerHTML = html;
+}
+async function sidePick() {
+  if (busy) return;
+  const sel = document.getElementById('sidesel'), oth = document.getElementById('sideother');
+  const pick = sideOther ? (oth && oth.value.trim()) : sel.value;
+  if (!pick) return alert('Choose your pick first.');
+  const st = sideState();
+  if (takenIn(st.market).has(sideKey(pick))) return alert('That one\'s already taken.');
+  if (!confirm(`Lock in ${pick} for ${MARKETS[st.market].name}?`)) return;
+  busy = true;
+  try { await api('sidepick', { market: String(st.market), pick }); sideOther = false; sideSel = ''; SIDES = await api('sides'); }
+  catch (e) { alert(e.code === 409 ? 'That pick wasn\'t saved: it\'s taken or it isn\'t your turn any more.' : 'Didn\'t save: ' + e.message); try { SIDES = await api('sides'); } catch (x) {} }
+  busy = false; drawSides();
+}
+
 /* ===== About ===== */
 function renderAbout() {
   $bar.hidden = true; $sub.textContent = 'How it works';
@@ -947,6 +1042,14 @@ function renderAbout() {
     <h3>The reveal</h3>
     <p>Everyone's picks appear together, along with Chris Sutton's from BBC Sport and <b>The Bookie's</b>. The Bookie picks whatever the betting odds say is the best bet for each game.</p>
     <p><b>EV %</b> shows how good your picks were before a ball was kicked: 100% means as good as the Bookie's. <b>% to win</b> is your live chance of winning the week, worked out from the scores so far and the odds for what's left.</p>
+    <h3>Sides</h3>
+    <p>Six season-long markets, just for Dan, Nick and Gunnar: Premier League winner, first relegated, next manager sacked, Championship winner, Golden Boot and FA Cup winner.</p>
+    <p><b>The draft.</b> You take turns, one pick each per market, and nobody can take something already picked in that market. The order was drawn at random (Dan, Nick, Gunnar) and rotates, so everyone picks first in two markets, second in two and third in two. Picks show as soon as they're made.</p>
+    <p><b>12 hours a turn.</b> When your time's up, the app picks the favourite still available for you. The whole draft closes by Sunday 20 December, 23:59 UK time.</p>
+    <p><b>Scoring.</b> 1 point per market; most points wins. If nobody's pick wins a market outright, the best-placed pick takes it: highest finish for the two league winners, earliest down (or lowest finish) for first relegated, most Premier League goals for the Golden Boot, furthest run for the FA Cup. A dead heat splits the point.</p>
+    <p><b>Next manager sacked</b> means the first Premier League manager to leave after the draft closes, sacked or by mutual consent. Resignations don't count. If nobody's pick is next out, nobody scores it. If a picked manager goes before the draft closes, that player picks again.</p>
+    <p><b>First relegated</b> means the first club mathematically down. If two go down the same day, the lower-placed club counts.</p>
+    <p>Once the draft's done, <b>The Bookie</b> gets the favourite in each market for comparison. It doesn't score.</p>
     <h3>Live scores</h3>
     <p>Once picks are revealed, anyone can tap a game to update its score while it's on. The leaderboard refreshes every minute.</p>
   </div>`;
@@ -967,6 +1070,7 @@ const MOCK = (() => {
     mine: pick([[2,1],[1,0],[2,0],[1,1],[1,2],[1,1],[1,1],[2,1],[1,1],[2,0]]),
     others: [{ player:'Gunnar', scores: pick([[1,1],[2,1],[3,1],[2,2],[0,2],[2,1],[0,0],[1,0],[1,2],[1,1]]) },
              { player:'Nick',   scores: pick([[2,0],[0,0],[2,0],[1,0],[1,1],[1,1],[1,2],[1,1],[2,1],[0,1]]) }],
+    sides: [{ p:'Dan', m:'0', pick:'Arsenal', seq:1, at:new Date(t-4*h).toISOString() }, { p:'Nick', m:'0', pick:'Man City', seq:2, at:new Date(t-2*h).toISOString() }],
     chat: [{ round: 15, who: 'Nick', text: 'Forest to nick it 1-0, mark my words', at: new Date(t - 3*h).toISOString() },
            { round: 15, who: 'Gunnar', text: 'Not a chance.', at: new Date(t - 2*h).toISOString() },
            { round: 14, who: 'Dan', text: 'Six points behind with two to play. Plenty of time.', at: new Date(t - 50*h).toISOString() }],
@@ -978,6 +1082,8 @@ async function mockApi(action, x) {
   const rev = DEMO === 'reveal';
   if (action === 'submit') { MOCK.mine = x.scores; MOCK.submittedAt = MOCK.submittedAt || new Date().toISOString(); MOCK.hasMine = true; return { ok: true }; }
   if (action === 'bookie') return { ok: true };
+  if (action === 'sides') return { now: new Date().toISOString(), start: new Date(Date.now()-5*3600000).toISOString(), deadline: '2026-12-20T23:59:00Z', picks: MOCK.sides };
+  if (action === 'sidepick') { MOCK.sides.push({ p: SIDE_ORDER[MOCK.sides.length], m: x.market, pick: x.pick, seq: MOCK.sides.length + 1, auto: !!x.auto, at: new Date().toISOString() }); return { ok: true }; }
   if (action === 'chat') return { round: 15, comments: MOCK.chat };
   if (action === 'post') { MOCK.chat.unshift({ round: 15, who: 'Dan', text: x.text, at: new Date().toISOString() }); return { ok: true }; }
   if (action === 'season') {
