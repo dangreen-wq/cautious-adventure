@@ -103,7 +103,7 @@
   <h1>TGO Football Sheet</h1>
   <div class="sub" id="sub">&nbsp;</div>
 </header>
-<nav class="tabs" id="tabs"><a href="#week" data-v="week">Week</a><a href="#season" data-v="season">Season</a><a href="#stats" data-v="stats">Stats</a><a href="#sides" data-v="sides">Sides</a><a href="#chat" data-v="chat">Chat</a><a href="#about" data-v="about">About</a><a href="#bets" data-v="bets">Bookies</a></nav>
+<nav class="tabs" id="tabs"><a href="#week" data-v="week">Week</a><a href="#season" data-v="season">Season</a><a href="#stats" data-v="stats">Stats</a><a href="#sides" data-v="sides">Side Cups</a><a href="#chat" data-v="chat">Chat</a><a href="#about" data-v="about">About</a><a href="#bets" data-v="bets">Bookies</a></nav>
 <main id="app"><div class="spin">Loading…</div></main>
 <div class="bar" id="bar" hidden></div>
 
@@ -939,7 +939,7 @@ const MARKETS = [
     rank: ['Arsenal','Man City','Liverpool','Chelsea','Brighton','Man Utd','Aston Villa','Tottenham','Newcastle','Brentford','Leeds','Everton','Bournemouth','Fulham','Nottingham Forest','Hull','Sunderland','Ipswich','Coventry','Crystal Palace'] },
   { name: 'First relegated', settles: 'spring', opts: PL_CLUBS,
     rank: ['Crystal Palace','Sunderland','Hull','Man Utd','Coventry','Ipswich','Fulham','Nottingham Forest','Tottenham','Everton','Bournemouth','Leeds','Newcastle','Aston Villa','Brentford','Liverpool','Chelsea','Brighton','Man City','Arsenal'] },
-  { name: 'Next manager sacked', settles: 'any time', other: true,
+  { name: 'Next manager to leave', settles: 'any time', other: true,
     opts: ['Mikel Arteta (Arsenal)','Unai Emery (Aston Villa)','Marco Rose (Bournemouth)','Keith Andrews (Brentford)','Fabian Hürzeler (Brighton)','Xabi Alonso (Chelsea)','Frank Lampard (Coventry)','Thomas Frank (Crystal Palace)','David Moyes (Everton)','Álvaro Arbeloa (Fulham)','Sergej Jakirović (Hull)',"Gary O'Neil (Ipswich)",'Daniel Farke (Leeds)','Andoni Iraola (Liverpool)','Enzo Maresca (Man City)','Mauricio Pochettino (Man Utd)','Matthias Jaissle (Newcastle)','Oliver Glasner (Nottingham Forest)','Régis Le Bris (Sunderland)','Roberto De Zerbi (Tottenham)'],
     rank: ['Régis Le Bris (Sunderland)','Oliver Glasner (Nottingham Forest)','Matthias Jaissle (Newcastle)','Xabi Alonso (Chelsea)','Álvaro Arbeloa (Fulham)',"Gary O'Neil (Ipswich)",'Frank Lampard (Coventry)','Enzo Maresca (Man City)','David Moyes (Everton)','Roberto De Zerbi (Tottenham)','Sergej Jakirović (Hull)','Daniel Farke (Leeds)','Andoni Iraola (Liverpool)','Marco Rose (Bournemouth)','Keith Andrews (Brentford)','Unai Emery (Aston Villa)','Fabian Hürzeler (Brighton)','Thomas Frank (Crystal Palace)','Mauricio Pochettino (Man Utd)','Mikel Arteta (Arsenal)'] },
   { name: 'Championship winner', settles: 'May', opts: CH_CLUBS,
@@ -969,8 +969,8 @@ function sideState() {
 function takenIn(m) { return new Set(sideState().inM(m).map(p => sideKey(p.pick))); }
 function leftFmt(ms) { if (ms <= 0) return 'time up'; const h = Math.floor(ms / 3600000), mi = Math.floor(ms % 3600000 / 60000); return h ? `${h}h ${mi}m` : `${mi}m`; }
 async function renderSides() {
-  $bar.hidden = true; $sub.textContent = 'Sides · season-long side bets';
-  if (!SIDES) $app.innerHTML = `<img class="banner" src="${SIDES_BANNER}" alt="Sides"><div class="spin">Loading…</div>`;
+  $bar.hidden = true; $sub.textContent = 'Side Cups · season-long side bets';
+  if (!SIDES) $app.innerHTML = `<img class="banner" src="${SIDES_BANNER}" alt="Side Cups"><div class="spin">Loading…</div>`;
   try { SIDES = await api('sides'); } catch (e) { if (!SIDES) { $app.innerHTML = `<div class="notice bad">Couldn't load Sides (${esc(e.message)}).</div>`; return; } }
   const st = sideState();
   if (st.overdue && st.started && !sideAutoTried) {        // whoever opens the app first makes the late picks
@@ -987,7 +987,7 @@ function drawSides() {
   const res = st.all.filter(p => p.p === 'RESULT'), bk = st.all.filter(p => p.p === BOOKIE);
   const score = { Dan: 0, Nick: 0, Gunnar: 0 };
   res.forEach(r => { const w = st.draftP.filter(p => +p.m === +r.m && sideKey(p.pick) === sideKey(r.pick)); w.forEach(p => score[p.p] += 1 / w.length); });
-  let html = `<img class="banner" src="${SIDES_BANNER}" alt="Sides">`;
+  let html = `<img class="banner" src="${SIDES_BANNER}" alt="Side Cups">`;
   if (!st.started) html += `<div class="notice">Round 1 opens ${esc(fmt(SIDES.start))}. Everyone makes two picks per round, at the same time.</div>`;
   else if (st.done) html += `<div class="notice ok">Draft complete. Now we wait for May.</div>`;
   else {
@@ -1050,12 +1050,12 @@ function renderAbout() {
     <h3>The reveal</h3>
     <p>Everyone's picks appear together, along with Chris Sutton's from BBC Sport and <b>The Bookie's</b>. The Bookie picks whatever the betting odds say is the best bet for each game.</p>
     <p><b>EV %</b> shows how good your picks were before a ball was kicked: 100% means as good as the Bookie's. <b>% to win</b> is your live chance of winning the week, worked out from the scores so far and the odds for what's left.</p>
-    <h3>Sides</h3>
-    <p>Six season-long markets, just for Dan, Nick and Gunnar: Premier League winner, first relegated, next manager sacked, Championship winner, Golden Boot and FA Cup winner.</p>
+    <h3>Side Cups</h3>
+    <p>Six season-long markets, just for Dan, Nick and Gunnar: Premier League winner, first relegated, next manager to leave, Championship winner, Golden Boot and FA Cup winner.</p>
     <p><b>The draft.</b> Three rounds, and in each round all three of you pick at the same time: two picks each, one in each of two markets. Every market has a 1st, 2nd and 3rd pick, and the order rotates (drawn at random), so everyone gets first pick in two markets, second in two and third in two. Round 1 is everyone's first picks, round 2 the seconds, round 3 the thirds, so you're filling in the blanks behind each other. Nobody can take something already picked in that market, and picks show as soon as they're made.</p>
     <p><b>24 hours a round.</b> The next round opens as soon as all six picks are in. If time runs out, the app picks the favourite still available for anyone who hasn't picked. Everything closes by Sunday 20 December, 23:59 UK time.</p>
     <p><b>Scoring.</b> 1 point per market; most points wins. If nobody's pick wins a market outright, the best-placed pick takes it: highest finish for the two league winners, earliest down (or lowest finish) for first relegated, most Premier League goals for the Golden Boot, furthest run for the FA Cup. A dead heat splits the point.</p>
-    <p><b>Next manager sacked</b> means the first Premier League manager to leave after the draft closes, sacked or by mutual consent. Resignations don't count. If nobody's pick is next out, nobody scores it. If a picked manager goes before the draft closes, that player picks again.</p>
+    <p><b>Next manager to leave</b> means the first Premier League manager to leave his job after the draft closes, for any reason: sacked, mutual consent or quitting under the pressure. If nobody's pick is next out, nobody scores it. If a picked manager goes before the draft closes, that player picks again.</p>
     <p><b>First relegated</b> means the first club mathematically down. If two go down the same day, the lower-placed club counts.</p>
     <p>Once the draft's done, <b>The Bookie</b> gets the favourite in each market for comparison. It doesn't score.</p>
     <h3>Live scores</h3>
