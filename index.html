@@ -456,6 +456,17 @@ function gameState(f, at = Date.now()) {
   const played = elapsed < 47 ? elapsed : elapsed < 62 ? 45 : Math.min(95, elapsed - 15);
   return { cur: r || [0, 0], frac: Math.max(0, (95 - played) / 95) };  // in play
 }
+function liveClock(f, at = Date.now()) {                // estimated from kick-off: the scores feed has no match clock
+  const e = (at - new Date(f.ko)) / 60000;
+  if (e < 0) return '';
+  if (e <= 45) return `${Math.max(1, Math.ceil(e))}' 1H`;
+  if (e <= 48) return "45+' 1H";
+  if (e < 63) return 'HT';
+  const m = Math.ceil(e - 17);
+  if (m <= 90) return `${m}' 2H`;
+  if (m <= 98) return "90+' 2H";
+  return '';                                              // running late (delayed kick-off): no reliable clock
+}
 function winChances(players, fixtures, N = 8000, at = Date.now()) {
   RNG = seeded(20261205);
   const states = fixtures.map(f => { const m = fitModel(f); return { ...gameState(f, at), lh: m ? m.lh : 1.45, la: m ? m.la : 1.15 }; });
@@ -494,7 +505,7 @@ function stakesLines(D, players, win, tot) {
   }
   const live = open.filter(x => +new Date(x.f.ko) <= now);
   lines.push({ k: 'STATUS', t: `${leaders.join(' & ')} ${leaders.length > 1 ? 'LEAD' : 'LEADS'} · ${top} PTS · ${open.length} TO FINISH` });
-  if (live.length) lines.push({ k: 'LIVE', t: live.map(x => `${short(x.f.home)} ${x.s.cur[0]}-${x.s.cur[1]} ${short(x.f.away)}`).join(' · ') });
+  if (live.length) lines.push({ k: 'LIVE', t: live.map(x => { const c = liveClock(x.f); return `${short(x.f.home)} ${x.s.cur[0]}-${x.s.cur[1]} ${short(x.f.away)}${c ? ' · ' + c : ''}`; }).join(' · ') });
   else { const nx = open.slice().sort((a, b) => new Date(a.f.ko) - new Date(b.f.ko))[0]; lines.push({ k: 'NEXT', t: `${short(nx.f.home)} v ${short(nx.f.away)} · ${fmt(nx.f.ko).toUpperCase()}` }); }
   // Swing alerts: fix one open game at each likely final score and re-run the odds
   const focus = (live.length ? live : open.slice().sort((a, b) => new Date(a.f.ko) - new Date(b.f.ko)).slice(0, 1));
@@ -646,7 +657,8 @@ function renderReveal(D = S, ro = false) {
       : `<div class="result" onclick="editResult(${f.id})">${esc(f.home)} <span>${r ? r[0] + '–' + r[1] : (S && S.viewer ? 'v' : '<small>tap to add score</small>')}</span> ${esc(f.away)}</div>`;
     const mins = (Date.now() - new Date(f.ko)) / 60000;
     const live = r && (f.fin === false ? mins < 300 : mins < 115);
-    const state = !r ? (mins > 0 && mins < 130 ? '<span class="tag live">LIVE</span>' : '') : live ? '<span class="tag live">LIVE</span>' : '<span class="tag">FT</span>';
+    const clk = liveClock(f), liveTag = `<span class="tag live">LIVE${clk ? ' · ' + clk : ''}</span>`;
+    const state = !r ? (mins > 0 && mins < 130 ? liveTag : '') : live ? liveTag : '<span class="tag">FT</span>';
     return `<div class="card"><div class="meta"><span>${esc(fmt(f.ko))}</span><span>${state}${f.comp ? ` <span class="tag">${esc(f.comp)}</span>` : ''}</span></div>
       ${resultBox}${odds}<table>${rows}</table></div>`;
   }).join('');
@@ -1247,7 +1259,7 @@ function renderAbout() {
     <p><b>3 points</b> for the exact score, <b>1 point</b> for the right result. Cup games count the score at 90 minutes, or at 120 if it goes to extra time, and a point is still awarded for the result regardless. Most points wins the week; if the top score is tied, the win is shared (two-way tie = half a win each). The season table ranks weekly wins first, then points, then exact scores.</p>
     <h3>The reveal</h3>
     <p>Everyone's picks appear together, along with Chris Sutton's from BBC Sport and <b>The Bookie's</b>. The Bookie picks whatever the betting odds say is the best bet for each game.</p>
-    <p><b>EV %</b> shows how good your picks were before a ball was kicked: 100% means as good as the Bookie's. <b>% to win</b> is your live chance of winning the week, worked out from the scores so far and the odds for what's left. The chart at the top of the week tracks it, using the scores saved every 15 minutes while games are on.</p>
+    <p><b>EV %</b> shows how good your picks were before a ball was kicked: 100% means as good as the Bookie's. <b>% to win</b> is your live chance of winning the week, worked out from the scores so far and the odds for what's left. The chart at the top of the week tracks it, using the scores saved every 15 minutes while games are on. The match minute on live games is worked out from the kick-off time, as the scores feed has no clock, so it can drift a little with stoppage time and goes blank if a kick-off is delayed.</p>
     <h3>Side Cups</h3>
     <p>Six season-long markets, just for Dan, Nick and Gunnar: Premier League winner, first relegated, next manager to leave, Championship winner, Golden Boot and FA Cup winner.</p>
     <p><b>The draft.</b> Three rounds, and in each round all three of you pick at the same time: two picks each, one in each of two markets. Every market has a 1st, 2nd and 3rd pick, and the order rotates (drawn at random), so everyone gets first pick in two markets, second in two and third in two. Round 1 is everyone's first picks, round 2 the seconds, round 3 the thirds, so you're filling in the blanks behind each other. Nobody can take something already picked in that market, and picks show as soon as they're made.</p>
