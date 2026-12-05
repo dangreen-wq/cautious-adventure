@@ -440,7 +440,8 @@ function poisSample(l) { if (l <= 0) return 0; const L = Math.exp(-l); let k = 0
 function gameState(f, at = Date.now()) {
   const elapsed = (at - new Date(f.ko)) / 60000;
   const r = isNum(f.rh) && isNum(f.ra) ? [f.rh, f.ra] : null;
-  if (elapsed >= 115 && r) return { cur: r, frac: 0 };                 // finished
+  if (r && (f.fin === true || (f.fin !== false && elapsed >= 115))) return { cur: r, frac: 0 };   // finished
+  if (r && f.fin === false && elapsed >= 115) return { cur: r, frac: 0.08 };                         // running late (delayed kick-off)
   if (elapsed <= 0) return { cur: [0, 0], frac: 1 };                   // not started
   const played = elapsed < 47 ? elapsed : elapsed < 62 ? 45 : Math.min(95, elapsed - 15);
   return { cur: r || [0, 0], frac: Math.max(0, (95 - played) / 95) };  // in play
@@ -482,7 +483,7 @@ async function drawWinChart(D, players, winNow) {
   for (const s of snaps) {
     const byId = Object.fromEntries(s.d.map(x => [x.id, x]));
     const at = fx.map(f => { const x = byId[f.id];
-      if (x) return { ...f, rh: x.h, ra: x.a };
+      if (x) return { ...f, rh: x.h, ra: x.a, fin: x.f === true };
       if (+new Date(f.ko) > s.t) return { ...f, rh: null, ra: null };
       return f; });
     pts.push({ t: s.t, win: winChances(players, at, 3000, s.t) });
@@ -580,7 +581,8 @@ function renderReveal(D = S, ro = false) {
          <button class="btn" style="flex:1" onclick="saveResult()">${busy?'Saving…':'Save score'}</button></div>`
       : `<div class="result" onclick="editResult(${f.id})">${esc(f.home)} <span>${r ? r[0] + '–' + r[1] : (S && S.viewer ? 'v' : '<small>tap to add score</small>')}</span> ${esc(f.away)}</div>`;
     const mins = (Date.now() - new Date(f.ko)) / 60000;
-    const state = !r ? (mins > 0 && mins < 130 ? '<span class="tag live">LIVE</span>' : '') : mins < 115 ? '<span class="tag live">LIVE</span>' : '<span class="tag">FT</span>';
+    const live = r && (f.fin === false ? mins < 300 : mins < 115);
+    const state = !r ? (mins > 0 && mins < 130 ? '<span class="tag live">LIVE</span>' : '') : live ? '<span class="tag live">LIVE</span>' : '<span class="tag">FT</span>';
     return `<div class="card"><div class="meta"><span>${esc(fmt(f.ko))}</span><span>${state}${f.comp ? ` <span class="tag">${esc(f.comp)}</span>` : ''}</span></div>
       ${resultBox}${odds}<table>${rows}</table></div>`;
   }).join('');
