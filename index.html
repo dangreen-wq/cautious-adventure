@@ -416,17 +416,20 @@ function attachOdds(fixtures, events) {
 }
 
 /* ===== Live win chances: simulate the rest of the round ===== */
-function poisSample(l) { if (l <= 0) return 0; const L = Math.exp(-l); let k = 0, p = 1; do { k++; p *= Math.random(); } while (p > L); return k - 1; }
-function gameState(f) {
-  const elapsed = (Date.now() - new Date(f.ko)) / 60000;
+let RNG = Math.random;                                   // seeded per run so the % doesn't jitter between refreshes
+function seeded(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function poisSample(l) { if (l <= 0) return 0; const L = Math.exp(-l); let k = 0, p = 1; do { k++; p *= RNG(); } while (p > L); return k - 1; }
+function gameState(f, at = Date.now()) {
+  const elapsed = (at - new Date(f.ko)) / 60000;
   const r = isNum(f.rh) && isNum(f.ra) ? [f.rh, f.ra] : null;
   if (elapsed >= 115 && r) return { cur: r, frac: 0 };                 // finished
   if (elapsed <= 0) return { cur: [0, 0], frac: 1 };                   // not started
   const played = elapsed < 47 ? elapsed : elapsed < 62 ? 45 : Math.min(95, elapsed - 15);
   return { cur: r || [0, 0], frac: Math.max(0, (95 - played) / 95) };  // in play
 }
-function winChances(players, fixtures, N = 8000) {
-  const states = fixtures.map(f => { const m = fitModel(f); return { ...gameState(f), lh: m ? m.lh : 1.45, la: m ? m.la : 1.15 }; });
+function winChances(players, fixtures, N = 8000, at = Date.now()) {
+  RNG = seeded(20261205);
+  const states = fixtures.map(f => { const m = fitModel(f); return { ...gameState(f, at), lh: m ? m.lh : 1.45, la: m ? m.la : 1.15 }; });
   const wins = Object.fromEntries(players.map(p => [p.name, 0]));
   for (let n = 0; n < N; n++) {
     const finals = states.map(s => s.frac === 0 ? s.cur : [s.cur[0] + poisSample(s.lh * s.frac), s.cur[1] + poisSample(s.la * s.frac)]);
@@ -438,6 +441,65 @@ function winChances(players, fixtures, N = 8000) {
     for (const l of leaders) wins[l] += 1 / leaders.length;
   }
   return Object.fromEntries(Object.entries(wins).map(([k, v]) => [k, 100 * v / N]));
+}
+
+
+/* ===== Win-chance chart: replays the score snapshots the Scores flow saves every 15 minutes ===== */
+const WC = { round: null, snaps: null, fetched: 0, html: '' };
+const WC_COL = { Dan: '#257de0', Gunnar: '#f47230', Nick: '#00b894', Sutton: '#f2a600', 'The Bookie': '#ee7fac' };
+async function drawWinChart(D, players, winNow) {
+  const round = D.round || S.round;
+  if (WC.round !== round || Date.now() - WC.fetched > 300000) {
+    try { const r = DEMO ? { snaps: [] } : await api('history', { round: String(round) }); WC.snaps = r.snaps || []; WC.round = round; WC.fetched = Date.now(); }
+    catch (e) { if (!WC.snaps) WC.snaps = []; }
+  }
+  const fx = D.fixtures, firstKo = Math.min(...fx.map(f => +new Date(f.ko)));
+  const pts = [{ t: Math.min(firstKo, Date.now()), win: winChances(players, fx.map(f => ({ ...f, rh: null, ra: null })), 3000, firstKo - 1) }];
+  let snaps = WC.snaps.map(s => { try { return { t: +new Date(s.t), d: JSON.parse(s.d) }; } catch (e) { return null; } }).filter(Boolean);
+  if (snaps.length > 60) { const step = snaps.length / 60; snaps = Array.from({ length: 60 }, (_, i) => snaps[Math.floor(i * step)]); }
+  for (const s of snaps) {
+    const byId = Object.fromEntries(s.d.map(x => [x.id, x]));
+    const at = fx.map(f => { const x = byId[f.id];
+      if (x) return { ...f, rh: x.h, ra: x.a };
+      if (+new Date(f.ko) > s.t) return { ...f, rh: null, ra: null };
+      return f; });
+    pts.push({ t: s.t, win: winChances(players, at, 3000, s.t) });
+  }
+  pts.push({ t: Date.now(), win: winNow, now: true });
+  WC.html = winChartSvg(pts, players.map(p => p.name));
+  const el = document.getElementById('wcchart'); if (el) el.innerHTML = WC.html;
+}
+function winChartSvg(pts, names) {
+  const W = 340, H = 180, L = 30, R = 78, T = 10, B = 22, n = pts.length;
+  const top = Math.min(100, Math.max(50, Math.ceil(Math.max(...pts.flatMap(p => names.map(nm => p.win[nm] || 0))) / 25) * 25));
+  const x = i => L + (n < 2 ? 0 : i * (W - L - R) / (n - 1)), y = v => T + (top - v) * (H - T - B) / top;
+  const grid = Array.from({ length: top / 25 + 1 }, (_, k) => k * 25).map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end" class="ax">${v}%</text>`).join('');
+  const day = t => new Date(t).toLocaleDateString([], { weekday: 'short' });
+  let ticks = ''; pts.forEach((p, i) => { if (i === 0 || day(p.t) !== day(pts[i - 1].t)) ticks += `<text x="${x(i)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : 'middle'}" class="ax">${day(p.t)}</text>`; });
+  const lines = names.map(nm => `<polyline fill="none" stroke="${WC_COL[nm] || '#888'}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts.map((p, i) => `${x(i).toFixed(1)},${y(p.win[nm] || 0).toFixed(1)}`).join(' ')}"/>`).join('');
+  // end labels, nudged apart so they don't overlap
+  const ends = names.map(nm => ({ nm, v: pts[n - 1].win[nm] || 0 })).sort((a, b) => b.v - a.v);
+  let prev = -99; ends.forEach(e => { e.y = Math.max(y(e.v) + 3.5, prev + 11); prev = e.y; });
+  const over = ends[ends.length - 1].y - (H - B + 2); if (over > 0) ends.forEach(e => e.y -= over);
+  const labels = ends.map(e => `<circle cx="${x(n - 1)}" cy="${y(e.v)}" r="3" fill="${WC_COL[e.nm] || '#888'}" stroke="var(--card)" stroke-width="2"/><text x="${x(n - 1) + 8}" y="${e.y}" class="lab">${esc(e.nm === BOOKIE ? 'Bookie' : e.nm)} ${Math.round(e.v)}%</text>`).join('');
+  const legend = names.map(nm => `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><i style="width:10px;height:3px;border-radius:2px;background:${WC_COL[nm] || '#888'};display:inline-block"></i>${esc(nm === BOOKIE ? 'Bookie' : nm)}</span>`).join('');
+  WC.pts = pts; WC.names = names;
+  return `<div class="meta"><span>Chance to win the week</span><span>${n > 2 ? 'every 15 min during games' : 'moves once games start'}</span></div>
+    <div class="small muted" style="margin:2px 0 4px">${legend}</div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;touch-action:pan-y" onpointermove="wcHover(evt,this)" onpointerleave="wcHover(null,this)">
+      <style>.ax{font-size:9px;fill:var(--muted)}.lab{font-size:10px;fill:var(--text);font-weight:600}</style>
+      ${grid}${ticks}${lines}${labels}<g class="wch"></g></svg>
+    <div class="small muted wctip" style="min-height:1.3em">Tap or hover the chart for the numbers at that moment.</div>`;
+}
+function wcHover(evt, svg) {
+  const g = svg.querySelector('.wch'), tip = svg.parentNode.querySelector('.wctip');
+  if (!evt || !WC.pts) { g.innerHTML = ''; return; }
+  const r = svg.getBoundingClientRect(), W = 340, L = 30, R = 78, n = WC.pts.length;
+  const px = (evt.clientX - r.left) * W / r.width, i = Math.max(0, Math.min(n - 1, Math.round((px - L) / ((W - L - R) / Math.max(1, n - 1)))));
+  const xi = L + (n < 2 ? 0 : i * (W - L - R) / (n - 1)), p = WC.pts[i];
+  g.innerHTML = `<line x1="${xi}" x2="${xi}" y1="10" y2="158" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2 2"/>`;
+  const when = p.now ? 'Now' : i === 0 ? 'Before kick-off' : new Date(p.t).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  tip.innerHTML = `<b style="color:var(--text)">${when}</b> · ` + WC.names.map(nm => ({ nm, v: p.win[nm] || 0 })).sort((a, b) => b.v - a.v).map(e => `${esc(e.nm === BOOKIE ? 'Bookie' : e.nm)} ${Math.round(e.v)}%`).join(' · ');
 }
 
 function renderReveal(D = S, ro = false) {
@@ -505,8 +567,10 @@ function renderReveal(D = S, ro = false) {
           <div class="wbar"><div style="width:${w.toFixed(1)}%"></div></div><span class="muted small">${w >= 99.95 ? 'Round won' : w < 0.05 ? 'Out of it' : `${w < 1 ? w.toFixed(1) : Math.round(w)}% to win`}</span></td>
         <td class="r big">${t.pts}</td></tr>`; }).join('')}
   </table>${hasModel ? `<div class="muted small" style="margin-top:6px">EV = how good your picks were before kick-off, vs The Bookie's best possible (100%).</div>` : ''}</div>` + awards + cards;
+  if (!ro && hasModel) html = `<div class="card" id="wcchart">${WC.html || '<div class="muted small">Loading the chart…</div>'}</div>` + html;
   $app.innerHTML = (ro ? `<a class="muted" href="#season">‹ Back to season</a>` : '') + html;
   if (ro) { $bar.hidden = true; return; }
+  drawWinChart(D, players, win);
   $bar.hidden = true;
   const now = new Date(), hhmm = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   $app.insertAdjacentHTML('afterbegin', `<div class="upd" onclick="load()">Updated ${hhmm} · tap to refresh</div>`);
@@ -1049,7 +1113,7 @@ function renderAbout() {
     <p><b>3 points</b> for the exact score, <b>1 point</b> for the right result. Cup games count the score at 90 minutes, or at 120 if it goes to extra time, and a point is still awarded for the result regardless. Most points wins the week; if the top score is tied, the win is shared (two-way tie = half a win each). The season table ranks weekly wins first, then points, then exact scores.</p>
     <h3>The reveal</h3>
     <p>Everyone's picks appear together, along with Chris Sutton's from BBC Sport and <b>The Bookie's</b>. The Bookie picks whatever the betting odds say is the best bet for each game.</p>
-    <p><b>EV %</b> shows how good your picks were before a ball was kicked: 100% means as good as the Bookie's. <b>% to win</b> is your live chance of winning the week, worked out from the scores so far and the odds for what's left.</p>
+    <p><b>EV %</b> shows how good your picks were before a ball was kicked: 100% means as good as the Bookie's. <b>% to win</b> is your live chance of winning the week, worked out from the scores so far and the odds for what's left. The chart at the top of the week tracks it, using the scores saved every 15 minutes while games are on.</p>
     <h3>Side Cups</h3>
     <p>Six season-long markets, just for Dan, Nick and Gunnar: Premier League winner, first relegated, next manager to leave, Championship winner, Golden Boot and FA Cup winner.</p>
     <p><b>The draft.</b> Three rounds, and in each round all three of you pick at the same time: two picks each, one in each of two markets. Every market has a 1st, 2nd and 3rd pick, and the order rotates (drawn at random), so everyone gets first pick in two markets, second in two and third in two. Round 1 is everyone's first picks, round 2 the seconds, round 3 the thirds, so you're filling in the blanks behind each other. Nobody can take something already picked in that market, and picks show as soon as they're made.</p>
