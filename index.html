@@ -68,6 +68,16 @@
   .lb td.r{padding-left:12px}
   .big{font-size:20px;font-weight:800}
   .muted{color:var(--muted)}
+  .aw{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+  .aw:first-of-type{border-top:0}
+  .coin{flex:0 0 52px;width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;position:relative;
+        box-shadow:0 3px 8px rgba(0,0,0,.25), inset 0 0 0 3px rgba(255,255,255,.45), inset 0 -4px 8px rgba(0,0,0,.25)}
+  .coin::after{content:"";position:absolute;inset:5px;border-radius:50%;border:1.5px dashed rgba(255,255,255,.55)}
+  .coin .mini{position:absolute;right:-4px;bottom:-4px;font-size:16px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.4))}
+  .coin-wood{background:radial-gradient(circle at 35% 30%,#e0b57c,#9a6332 70%,#6b411d)}
+  .coin-steel{background:radial-gradient(circle at 35% 30%,#f3f5f8,#8d97a6 65%,#4c5563)}
+  .coin-sky{background:radial-gradient(circle at 35% 30%,#bfe3ff,#2f7fd9 65%,#163f7a)}
+  .aw b.t{display:block;font-size:16px}
   .small{font-size:12px}
   .wbar{height:6px;background:var(--card2);border-radius:3px;margin:5px 0 2px;overflow:hidden}
   .wbar div{height:100%;background:var(--accent);border-radius:3px}
@@ -501,7 +511,7 @@ function winChartSvg(pts, names) {
   const anim = !WC.drawn; WC.drawn = true;
   const lines = order.map(nm => { const k = names.indexOf(nm), P = pts.map((p, i) => [x(i), y(p.win[nm] || 0)]), d = wcPath(P);
     const hl = nm === me || nm === leader, area = nm === leader ? `<path d="${d} L${x(n - 1)},${y(lo)} L${x(0)},${y(lo)} Z" fill="url(#wcg${k})" stroke="none"/>` : '';
-    return area + `<path d="${d}" fill="none" stroke="${col(nm)}" stroke-width="${hl ? 3 : 2}" stroke-linecap="round" stroke-linejoin="round" ${hl ? 'filter="url(#wcglow)"' : 'opacity=".85"'} pathLength="1" class="${anim ? 'wcdraw' : ''}"/>`; }).join('');
+    return area + `<path d="${d}" fill="none" stroke="${col(nm)}" stroke-width="${hl ? 3.2 : 2.4}" stroke-linecap="round" stroke-linejoin="round" filter="url(#wcglow)" pathLength="1" class="${anim ? 'wcdraw' : ''}"/>`; }).join('');
   const ends = names.map(nm => ({ nm, v: last[nm] || 0 })).sort((a, b) => b.v - a.v);
   let prev = -99; ends.forEach(e => { e.y = Math.max(y(e.v) + 3.5, prev + 11); prev = e.y; });
   const over = ends[ends.length - 1].y - (H - B + 2); if (over > 0) ends.forEach(e => e.y -= over);
@@ -570,16 +580,18 @@ function renderReveal(D = S, ro = false) {
     const lows = Math.min(...people.map(p => tot[p.name].pts));
     const spoon = people.filter(p => tot[p.name].pts === lows).map(p => esc(p.name)).join(' & ');
     const done = played === D.fixtures.length;
-    const wolves = [];
+    const wolves = [], mavs = [];
     for (const f of D.fixtures) {
       if (!isNum(f.rh) || !isNum(f.ra)) continue;
-      const r = [f.rh, f.ra], hit = people.filter(p => pts(p.scores[f.id], r) === POINTS.exact);
-      if (hit.length === 1 && people.every(p => p === hit[0] || !pts(p.scores[f.id], r))) wolves.push(`${avatar(hit[0].name)}<b>${esc(hit[0].name)}</b>&nbsp;· ${esc(f.home)} ${f.rh}–${f.ra} ${esc(f.away)}`);
+      const r = [f.rh, f.ra], line = p => `${avatar(p.name)}<b>${esc(p.name)}</b>&nbsp;· ${esc(f.home)} ${f.rh}–${f.ra} ${esc(f.away)}`;
+      const scorers = people.filter(p => pts(p.scores[f.id], r) > 0);
+      if (scorers.length === 1) (pts(scorers[0].scores[f.id], r) === POINTS.exact ? wolves : mavs).push(line(scorers[0]));
     }
+    const list = a => a.length ? a.map(w => `<div style="display:flex;align-items:center;gap:6px;margin-top:6px">${w}</div>`).join('') : '<div class="muted small" style="margin-top:4px">None yet</div>';
     awards = `<div class="card"><div class="meta"><span>Awards${done ? '' : ' so far'}</span><span>${played}/${D.fixtures.length} games</span></div>
-      <div class="line"><span>🥄 Wooden spoon</span><b>${spoon} · ${lows} pts</b></div>
-      <div class="line" style="display:block"><span>🐺 Lone wolf <span class="muted small">3 points while everyone else got 0</span></span>
-        ${wolves.length ? wolves.map(w => `<div style="display:flex;align-items:center;gap:6px;margin-top:6px">${w}</div>`).join('') : '<div class="muted" style="margin-top:4px">None yet</div>'}</div></div>`;
+      <div class="aw"><div class="coin coin-wood">🥄</div><div style="flex:1"><b class="t">Wooden spoon</b><div style="margin-top:4px">${spoon} · ${lows} pts</div></div></div>
+      <div class="aw"><div class="coin coin-steel">🐺<span class="mini">💢</span></div><div style="flex:1"><b class="t">Lone wolf</b><span class="muted small">Only one to call the exact score. Everyone else got nothing.</span>${list(wolves)}</div></div>
+      <div class="aw"><div class="coin coin-sky">🕶️<span class="mini">✈️</span></div><div style="flex:1"><b class="t">Maverick</b><span class="muted small">Flew solo: the only one with the right result. Everyone else got nothing.</span>${list(mavs)}</div></div></div>`;
   }
   const win = winChances(players, D.fixtures);
   const board = Object.entries(tot).sort((a,b) => b[1].pts - a[1].pts || b[1].exact - a[1].exact);
