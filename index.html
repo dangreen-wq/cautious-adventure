@@ -112,6 +112,16 @@
   .msg:first-of-type{border-top:0}
   .msg .txt{white-space:pre-wrap;word-break:break-word}
   .spin{padding:40px;text-align:center;color:var(--muted)}
+  .tape{position:relative;background:#fbf6e4;background-image:repeating-linear-gradient(#fbf6e4 0 21px,#f2ead0 21px 22px);border:1px solid #e3d8b4;border-radius:4px;
+    padding:10px 14px 10px 24px;margin:0 0 12px;font:600 13px/22px 'Courier New',Courier,monospace;color:#1d1b16;letter-spacing:.3px;box-shadow:0 2px 6px rgba(0,0,0,.08)}
+  .tape:before,.tape:after{content:'';position:absolute;top:6px;bottom:6px;width:6px;background:radial-gradient(circle,#d9cca2 1.6px,transparent 2px) 0 0/6px 11px repeat-y}
+  .tape:before{left:8px}.tape:after{right:6px}
+  .tl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tl b{display:inline-block;min-width:58px;color:#9b2c1f;font-weight:700}
+  .tl.type{width:0;animation:tp calc(var(--n)*45ms) steps(var(--n)) var(--d) forwards}
+  @keyframes tp{to{width:100%}}
+  @media(max-width:420px){.tape{font-size:12px}.tl{white-space:normal;padding-left:62px;text-indent:-62px}.tl b{min-width:58px;text-indent:0}.tl.type{width:auto;animation:fade .4s var(--d) both}}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
   .upd{font-size:13px;color:var(--muted);text-align:right;margin:0 2px 8px;cursor:pointer}
   .tag.live{background:#c62828;color:#fff;border-color:#c62828}
 </style>
@@ -463,6 +473,60 @@ function winChances(players, fixtures, N = 8000, at = Date.now()) {
 }
 
 
+/* ===== Teleprinter: what's at stake in the games still to finish ===== */
+const TICK = { key: '', lines: [] };
+function poisPmf(l, k) { let p = Math.exp(-l); for (let i = 1; i <= k; i++) p *= l / i; return p; }
+function stakesLines(D, players, win, tot) {
+  const fx = D.fixtures, now = Date.now(), people = players.filter(p => p.name !== BOOKIE).map(p => p.name);
+  const st = fx.map(f => ({ f, s: gameState(f, now) }));
+  const open = st.filter(x => x.s.frac > 0);
+  const short = n => String(n).toUpperCase();
+  const REV = Object.fromEntries(Object.entries(CODES).filter(([c]) => c.length === 3).map(([c, n]) => [n, c]));
+  const ab = n => REV[n] || short(n).slice(0, 3);
+  const pc = v => v >= 99.5 ? '100%' : v < 0.5 ? (v > 0.05 ? '<1%' : '0%') : Math.round(v) + '%';
+  const board = Object.entries(tot).filter(([n]) => n !== BOOKIE).sort((a, b) => b[1].pts - a[1].pts);
+  const top = board[0][1].pts, leaders = board.filter(([, t]) => t.pts === top).map(([n]) => short(n));
+  const lines = [];
+  if (!open.length) {
+    const winners = Object.entries(win).filter(([n, v]) => n !== BOOKIE && v > 0.05).map(([n]) => short(n));
+    lines.push({ k: 'FT', t: `ROUND OVER · ${winners.join(' & ')} ${winners.length > 1 ? 'SHARE' : 'WINS'} IT ON ${top} PTS` });
+    return lines;
+  }
+  const live = open.filter(x => +new Date(x.f.ko) <= now);
+  lines.push({ k: 'STATUS', t: `${leaders.join(' & ')} ${leaders.length > 1 ? 'LEAD' : 'LEADS'} · ${top} PTS · ${open.length} TO FINISH` });
+  if (live.length) lines.push({ k: 'LIVE', t: live.map(x => `${short(x.f.home)} ${x.s.cur[0]}-${x.s.cur[1]} ${short(x.f.away)}`).join(' · ') });
+  else { const nx = open.slice().sort((a, b) => new Date(a.f.ko) - new Date(b.f.ko))[0]; lines.push({ k: 'NEXT', t: `${short(nx.f.home)} v ${short(nx.f.away)} · ${fmt(nx.f.ko).toUpperCase()}` }); }
+  // Swing alerts: fix one open game at each likely final score and re-run the odds
+  const focus = (live.length ? live : open.slice().sort((a, b) => new Date(a.f.ko) - new Date(b.f.ko)).slice(0, 1));
+  const events = [];
+  for (const { f, s } of focus) {
+    const m = fitModel(f), lh = (m ? m.lh : 1.45) * s.frac, la = (m ? m.la : 1.15) * s.frac;
+    for (let a = 0; a <= 3; a++) for (let b = 0; b <= 3; b++) {
+      const p = poisPmf(lh, a) * poisPmf(la, b);
+      if (p < 0.03) continue;
+      const fin = [s.cur[0] + a, s.cur[1] + b];
+      const w = winChances(players, fx.map(g => g.id === f.id ? { ...g, rh: fin[0], ra: fin[1], fin: true } : g), 1500);
+      const tag = `${ab(f.home)} ${fin[0]}-${fin[1]} ${ab(f.away)}`;
+      for (const n of people) {
+        const was = win[n] || 0, to = w[n] || 0, d = to - was;
+        let score = Math.abs(d), msg = null;
+        if (was >= 2 && to < 0.05) { score += 40; msg = `${short(n)} ${pc(was)} → OUT IF ${tag}`; }
+        else if (to >= 99.5 && was < 99.5) { score += 40; msg = `${short(n)} WINS THE ROUND IF ${tag}`; }
+        else if (Math.abs(d) >= 12) msg = `${short(n)} ${pc(was)} → ${pc(to)} IF ${tag}`;
+        if (msg) events.push({ n, score: score * (0.5 + p), msg });
+      }
+    }
+  }
+  events.sort((a, b) => b.score - a.score);
+  const used = new Set();
+  for (const e of events) { if (used.has(e.n)) continue; used.add(e.n); lines.push({ k: 'ALERT', t: e.msg }); if (used.size >= 3) break; }
+  if (!events.length) lines.push({ k: 'NOTE', t: 'NOTHING IN THE NEXT GAME CHANGES MUCH · ALL TO PLAY FOR LATER' });
+  return lines;
+}
+function tickerHtml(lines, animate) {
+  return `<div class="tape" aria-live="polite">${lines.map((l, i) => `<div class="tl${animate ? ' type' : ''}" style="${animate ? `--d:${i * 0.9}s;--n:${l.t.length + l.k.length + 2}` : ''}"><b>${esc(l.k)}</b> <span>${esc(l.t)}</span></div>`).join('')}</div>`;
+}
+
 /* ===== Award / record coins ===== */
 const ICO = {"spoon": "<svg viewBox=\"0 0 80 80\"><defs><linearGradient id=\"wd\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\"><stop offset=\"0\" stop-color=\"#b9651f\"/><stop offset=\".45\" stop-color=\"#e59a45\"/><stop offset=\".7\" stop-color=\"#d07a2c\"/><stop offset=\"1\" stop-color=\"#a85518\"/></linearGradient><radialGradient id=\"wb\" cx=\".45\" cy=\".4\" r=\".7\"><stop offset=\"0\" stop-color=\"#d98a3c\"/><stop offset=\"1\" stop-color=\"#a95518\"/></radialGradient></defs><g transform=\"rotate(-135 40 40)\"><path d=\"M40 6 Q51 6 51 21 Q51 31 44 35 Q42.5 36.5 42.5 40 L43.2 72 Q43.2 75 40 75 Q36.8 75 36.8 72 L37.5 40 Q37.5 36.5 36 35 Q29 31 29 21 Q29 6 40 6 Z\" fill=\"url(#wd)\" stroke=\"#6b2a12\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M40 9.5 Q48 9.5 48 21 Q48 30 40 31.5 Q32 30 32 21 Q32 9.5 40 9.5 Z\" fill=\"url(#wb)\" opacity=\".9\"/><path d=\"M36 13 Q34.5 20 36.5 27 M43.5 12 Q45.5 19 44 28 M39.2 40 Q39.6 55 39 72 M41.2 42 Q41.5 58 41.3 70\" stroke=\"#9a4a14\" stroke-width=\".7\" fill=\"none\" opacity=\".6\"/><ellipse cx=\"36\" cy=\"17\" rx=\"2.3\" ry=\"4\" fill=\"#ffd9a6\" opacity=\".55\"/></g></svg>", "wolf": "<svg viewBox=\"0 0 40 40\"><path d=\"M5 2 L13 11 L27 11 L35 2 L34.5 14 L39 18 L35 20.5 L37.5 24 L31 26.5 L27.5 34.5 Q20 39.5 12.5 34.5 L9 26.5 L2.5 24 L5 20.5 L1 18 L5.5 14 Z\" fill=\"#2f353e\" stroke=\"#0e1116\" stroke-width=\"1\" stroke-linejoin=\"round\"/><path d=\"M7.5 5.5 L12.5 11.5 L9 13.5 Z M32.5 5.5 L27.5 11.5 L31 13.5 Z\" fill=\"#b98d84\"/><path d=\"M14.5 21 L20 19.6 L25.5 21 L24.5 31 Q20 33 15.5 31 Z\" fill=\"#8a93a0\"/><path d=\"M9 16.5 L17 19.5 L10.5 21 Z M31 16.5 L23 19.5 L29.5 21 Z\" fill=\"#ff3b30\"/><path d=\"M8.5 14 L17.5 18 M31.5 14 L22.5 18\" stroke=\"#ff3b30\" stroke-width=\"1.6\" stroke-linecap=\"round\"/><path d=\"M17.6 20.6 L22.4 20.6 L20 23.2 Z\" fill=\"#000\"/><path d=\"M14.8 29 Q20 25.5 25.2 29 L24 34 Q20 36 16 34 Z\" fill=\"#7a1414\"/><path d=\"M15.6 29 L16.6 32.2 L17.6 28.5 Z M22.4 28.5 L23.4 32.2 L24.4 29 Z M18.8 27.8 L19.4 29.8 L20 27.6 L20.6 29.8 L21.2 27.8 Z\" fill=\"#fff\"/></svg>", "mav": "<svg viewBox=\"0 0 80 80\"><defs><linearGradient id=\"gl2\" x1=\".2\" y1=\"0\" x2=\".5\" y2=\"1\"><stop offset=\"0\" stop-color=\"#4e6b52\"/><stop offset=\".55\" stop-color=\"#1e3a26\"/><stop offset=\"1\" stop-color=\"#0a170e\"/></linearGradient><linearGradient id=\"gd2\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#fff3b0\"/><stop offset=\".5\" stop-color=\"#d4a62a\"/><stop offset=\"1\" stop-color=\"#8f6a10\"/></linearGradient></defs><g stroke=\"#14171c\" stroke-linecap=\"round\" fill=\"none\"><path d=\"M47 27 L33 41\" stroke-width=\"1.6\" opacity=\".55\"/><path d=\"M52 30.5 L40 42.5\" stroke-width=\"1.2\" opacity=\".35\"/><path d=\"M43.5 23.5 L34 33\" stroke-width=\"1.2\" opacity=\".35\"/></g><g transform=\"translate(57 17) rotate(45) scale(.33) translate(-50 -50)\"><path d=\"M50,0 L51.6,8 L53.2,20 L54.5,27 L57,31 L66,41 L93,70 L94,75 L72,68 L68,72 L66,76 L86,90 L87,97 L70,95 L63,100 L56,100 L53,95 L47,95 L44,100 L37,100 L30,95 L13,97 L14,90 L34,76 L32,72 L28,68 L6,75 L7,70 L34,41 L43,31 L45.5,27 L46.8,20 L48.4,8 L50,0 Z\" fill=\"#14171c\"/></g><g transform=\"translate(4 21) scale(.9)\"><path d=\"M34 30 C38.4 30.4 38.6 34 37.8 39 C36.8 47.5 33.4 59.4 22.6 59.8 C11.6 60.2 6.6 53 6.1 45.5 C5.7 39.5 6 34.6 8.4 32 C10.6 29.8 14 29.4 18 29.4 C24 29.3 30 29.6 34 30 Z\" fill=\"url(#gl2)\" stroke=\"url(#gd2)\" stroke-width=\"1.6\"/><path d=\"M34 30 C38.4 30.4 38.6 34 37.8 39 C36.8 47.5 33.4 59.4 22.6 59.8 C11.6 60.2 6.6 53 6.1 45.5 C5.7 39.5 6 34.6 8.4 32 C10.6 29.8 14 29.4 18 29.4 C24 29.3 30 29.6 34 30 Z\" fill=\"url(#gl2)\" stroke=\"url(#gd2)\" stroke-width=\"1.6\" transform=\"translate(80 0) scale(-1 1)\"/><path d=\"M12 28 C24 25.6 56 25.6 68 28\" fill=\"none\" stroke=\"url(#gd2)\" stroke-width=\"1.4\"/><path d=\"M36.8 33.6 Q40 30.8 43.2 33.6\" fill=\"none\" stroke=\"url(#gd2)\" stroke-width=\"1.6\" stroke-linecap=\"round\"/><path d=\"M6.6 31.2 L1.5 30.4 M73.4 31.2 L78.5 30.4\" stroke=\"url(#gd2)\" stroke-width=\"1.6\" stroke-linecap=\"round\"/><path d=\"M11 35 Q16 33 23 33.4 M49.5 33.4 Q56 33 61 34.6\" stroke=\"#fff\" stroke-opacity=\".35\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\"/></g></svg>", "trophy": "<svg viewBox=\"0 0 40 40\"><path d=\"M12 7 H28 V15 Q28 24 20 25 Q12 24 12 15 Z\" fill=\"#ffd54a\" stroke=\"#7a5200\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M12 9 Q5 9 6.5 15 Q8 19.5 13 19 M28 9 Q35 9 33.5 15 Q32 19.5 27 19\" fill=\"none\" stroke=\"#7a5200\" stroke-width=\"2\"/><path d=\"M18 25 H22 L23 30 H17 Z\" fill=\"#e0a800\" stroke=\"#7a5200\" stroke-width=\"1.2\"/><rect x=\"13\" y=\"30\" width=\"14\" height=\"4.5\" rx=\"1\" fill=\"#5b3a12\" stroke=\"#2e1d08\" stroke-width=\"1\"/><path d=\"M15.5 10 Q15.5 18 19 21\" stroke=\"#fff6c4\" stroke-width=\"1.6\" fill=\"none\" stroke-linecap=\"round\"/></svg>", "storm": "<svg viewBox=\"0 0 40 40\"><path d=\"M10 24 Q4 24 5 18.5 Q6 14 11 14.5 Q12.5 8 19 8.5 Q25 9 26 14 Q32 13 34 17.5 Q36 24 29 24 Z\" fill=\"#e8ecf2\" stroke=\"#2c3644\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M21 22 L16 30 H20 L17 37 L25 27 H21 L24 22 Z\" fill=\"#ffd23f\" stroke=\"#6b4e00\" stroke-width=\"1\"/><path d=\"M11 27 L9.5 31 M29 27 L27.5 31 M14 31 L12.5 35\" stroke=\"#7fb3ff\" stroke-width=\"1.8\" stroke-linecap=\"round\"/></svg>", "flame": "<svg viewBox=\"0 0 40 40\"><path d=\"M20 4 Q23 11 28 14 Q34 19 32 27 Q30 35 20 36 Q10 35 8 27 Q6.5 20 12 15 Q12 20 15.5 21 Q14 12 20 4 Z\" fill=\"#ff7a1a\" stroke=\"#7a2600\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><path d=\"M20 15 Q22 21 26 24 Q28 30 20 32.5 Q12.5 30 14.5 24.5 Q16 27 18 26.5 Q16.5 20 20 15 Z\" fill=\"#ffd23f\"/></svg>", "form": "<svg viewBox=\"0 0 40 40\"><path d=\"M5 31 L14 21 L20 26 L33 12\" fill=\"none\" stroke=\"#0e3b1e\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M5 31 L14 21 L20 26 L33 12\" fill=\"none\" stroke=\"#e9fff0\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M24.5 10.5 L35 9 L33.5 19.5 Z\" fill=\"#e9fff0\" stroke=\"#0e3b1e\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/></svg>", "ball": "<svg viewBox=\"0 0 80 80\"><defs><radialGradient id=\"bw\" cx=\".36\" cy=\".3\" r=\".8\"><stop offset=\"0\" stop-color=\"#ffffff\"/><stop offset=\".55\" stop-color=\"#eceff3\"/><stop offset=\".85\" stop-color=\"#b6bcc6\"/><stop offset=\"1\" stop-color=\"#8d949f\"/></radialGradient><radialGradient id=\"pk\" cx=\".35\" cy=\".3\" r=\".9\"><stop offset=\"0\" stop-color=\"#4a4f57\"/><stop offset=\"1\" stop-color=\"#121418\"/></radialGradient><clipPath id=\"bcl\"><circle cx=\"40\" cy=\"40\" r=\"29\"/></clipPath></defs><circle cx=\"40\" cy=\"40\" r=\"29\" fill=\"url(#bw)\"/><g clip-path=\"url(#bcl)\"><polygon points=\"37.46,26.60 46.34,35.18 40.93,46.27 28.71,44.55 26.56,32.40\" fill=\"url(#pk)\"/><polygon points=\"63.09,8.95 65.24,21.10 54.34,26.90 45.46,18.32 50.87,7.23\" fill=\"url(#pk)\"/><polygon points=\"71.05,54.10 60.15,59.89 51.28,51.32 56.69,40.22 68.91,41.94\" fill=\"url(#pk)\"/><polygon points=\"30.57,75.62 21.69,67.05 27.10,55.95 39.33,57.67 41.47,69.83\" fill=\"url(#pk)\"/><polygon points=\"-2.41,43.77 3.00,32.68 15.23,34.40 17.37,46.55 6.47,52.35\" fill=\"url(#pk)\"/><polygon points=\"17.69,2.57 29.91,4.28 32.06,16.44 21.16,22.23 12.28,13.66\" fill=\"url(#pk)\"/><path d=\"M37.5,26.6 L40.2,7.3 M46.3,35.2 L65.5,31.8 M40.9,46.3 L50.1,63.5 M28.7,44.6 L15.2,58.6 M26.6,32.4 L9.0,23.8\" stroke=\"#9aa1ab\" stroke-width=\"1.1\" fill=\"none\"/></g><circle cx=\"40\" cy=\"40\" r=\"29\" fill=\"url(#bw)\" opacity=\".18\"/><ellipse cx=\"29\" cy=\"24\" rx=\"9\" ry=\"5\" fill=\"#fff\" opacity=\".55\" transform=\"rotate(-30 29 24)\"/><circle cx=\"40\" cy=\"40\" r=\"29\" fill=\"none\" stroke=\"#6d747e\" stroke-width=\"1\"/></svg>", "hat": "<svg viewBox=\"0 0 40 40\"><path d=\"M2.5 27 Q6 31.5 20 31.5 Q34 31.5 37.5 27 Q36.5 24.5 31 24.2 L9 24.2 Q3.5 24.5 2.5 27 Z\" fill=\"#3a2f28\" stroke=\"#120d0a\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/><path d=\"M9.5 25 L10.5 15 Q11 9.5 15 9 Q17.5 11 20 9.6 Q22.5 11 25 9 Q29 9.5 29.5 15 L30.5 25 Z\" fill=\"#4a3d33\" stroke=\"#120d0a\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/><path d=\"M20 10 L20 15\" stroke=\"#2a211b\" stroke-width=\"1.2\" stroke-linecap=\"round\"/><g transform=\"rotate(-18 26 18)\"><rect x=\"23\" y=\"9\" width=\"7.5\" height=\"12\" fill=\"#fffdf4\" stroke=\"#6b6b6b\" stroke-width=\".7\"/><path d=\"M24.3 11.5 H29.2 M24.3 13.5 H29.2 M24.3 15.5 H27.5\" stroke=\"#3a6fd8\" stroke-width=\".9\"/><text x=\"24.2\" y=\"20\" font-size=\"3.6\" font-weight=\"700\" fill=\"#c62828\" font-family=\"Arial\">\u00a310</text></g><path d=\"M10 20.5 L30 20.5 L30.3 24.2 L9.7 24.2 Z\" fill=\"#c62828\" stroke=\"#120d0a\" stroke-width=\".8\"/><path d=\"M12.5 13 Q13.5 10.8 15.5 10.3\" stroke=\"#8b7867\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\"/></svg>"};
 const COIN = { spoon: 'wood', wolf: 'steel', mav: 'silver', trophy: 'gold', storm: 'slate', flame: 'ember', form: 'green', ball: 'grass', hat: 'purple' };
@@ -617,7 +681,11 @@ function renderReveal(D = S, ro = false) {
           <div class="wbar"><div style="width:${w.toFixed(1)}%"></div></div><span class="muted small">${w >= 99.95 ? 'Round won' : w < 0.05 ? 'Out of it' : `${w < 1 ? w.toFixed(1) : Math.round(w)}% to win`}</span></td>
         <td class="r big">${t.pts}</td></tr>`; }).join('')}
   </table>${hasModel ? `<div class="muted small" style="margin-top:6px">EV = how good your picks were before kick-off, vs The Bookie's best possible (100%).</div>` : ''}</div>` + awards + cards;
-  if (!ro) html = `<div class="card" id="wcchart">${WC.html || '<div class="muted small">Loading the chart…</div>'}</div>` + html;
+  let tape = '';
+  if (!ro && D.fixtures.some(f => +new Date(f.ko) <= Date.now())) {
+    try { const lines = stakesLines(D, players, win, tot), key = JSON.stringify(lines); tape = tickerHtml(lines, key !== TICK.key); TICK.key = key; } catch (e) {}
+  }
+  if (!ro) html = tape + `<div class="card" id="wcchart">${WC.html || '<div class="muted small">Loading the chart…</div>'}</div>` + html;
   $app.innerHTML = (ro ? `<a class="muted" href="#season">‹ Back to season</a>` : '') + html;
   if (ro) { $bar.hidden = true; return; }
   drawWinChart(D, players, win);
