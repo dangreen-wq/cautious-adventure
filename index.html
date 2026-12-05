@@ -567,7 +567,7 @@ function renderReveal(D = S, ro = false) {
           <div class="wbar"><div style="width:${w.toFixed(1)}%"></div></div><span class="muted small">${w >= 99.95 ? 'Round won' : w < 0.05 ? 'Out of it' : `${w < 1 ? w.toFixed(1) : Math.round(w)}% to win`}</span></td>
         <td class="r big">${t.pts}</td></tr>`; }).join('')}
   </table>${hasModel ? `<div class="muted small" style="margin-top:6px">EV = how good your picks were before kick-off, vs The Bookie's best possible (100%).</div>` : ''}</div>` + awards + cards;
-  if (!ro && hasModel) html = `<div class="card" id="wcchart">${WC.html || '<div class="muted small">Loading the chart…</div>'}</div>` + html;
+  if (!ro) html = `<div class="card" id="wcchart">${WC.html || '<div class="muted small">Loading the chart…</div>'}</div>` + html;
   $app.innerHTML = (ro ? `<a class="muted" href="#season">‹ Back to season</a>` : '') + html;
   if (ro) { $bar.hidden = true; return; }
   drawWinChart(D, players, win);
