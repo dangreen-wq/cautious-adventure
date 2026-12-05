@@ -570,7 +570,7 @@ function wcPath(P) {                                         // smooth monotone 
   return s;
 }
 function winChartSvg(pts, names) {
-  const W = 340, H = 140, L = 28, R = 74, T = 8, B = 18, n = pts.length;
+  const W = 340, H = 84, L = 28, R = 74, T = 8, B = 18, n = pts.length;
   const all = pts.flatMap(p => names.map(nm => p.win[nm] || 0));
   const span0 = Math.max(...all) - Math.min(...all), step = span0 > 40 ? 10 : 5;
   const lo = Math.max(0, Math.floor((Math.min(...all) - 2) / step) * step), hi = Math.min(100, Math.max(lo + 2 * step, Math.ceil((Math.max(...all) + 2) / step) * step));
@@ -685,7 +685,7 @@ function renderReveal(D = S, ro = false) {
   if (!ro && D.fixtures.some(f => +new Date(f.ko) <= Date.now())) {
     try { const lines = stakesLines(D, players, win, tot), key = JSON.stringify(lines); tape = tickerHtml(lines, key !== TICK.key); TICK.key = key; } catch (e) {}
   }
-  if (!ro) html = tape + `<div class="card" id="wcchart">${WC.html || '<div class="muted small">Loading the chart…</div>'}</div>` + html;
+  if (!ro) html = `<div class="card" id="wcchart">${WC.html || '<div class="muted small">Loading the chart…</div>'}</div>` + tape + html;
   $app.innerHTML = (ro ? `<a class="muted" href="#season">‹ Back to season</a>` : '') + html;
   if (ro) { $bar.hidden = true; return; }
   drawWinChart(D, players, win);
