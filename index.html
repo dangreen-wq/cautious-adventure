@@ -167,6 +167,8 @@ const $app = document.getElementById('app'), $bar = document.getElementById('bar
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = iso => new Date(iso).toLocaleString(undefined,{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const fmtT = iso => new Date(iso).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
+const ukDay = iso => new Date(iso).toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'short' });
+const ukTime = iso => new Date(iso).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
 const isNum = v => typeof v === 'number' && !isNaN(v);
 
 /* Polling: only while the page is on screen, and slowly unless a game is in play (each call is a flow run) */
@@ -1082,9 +1084,18 @@ async function renderNewWeek() {
   const list = [...(ev.epl || []).map(e => ({ ...e, comp: 'PL' })), ...(ev.champ || []).filter(e => own.test(e.home_team + e.away_team)).map(e => ({ ...e, comp: 'Champ' }))]
     .filter(e => !(S.fixtures || []).some(f => sameTeam(f.home, e.home_team) && sameTeam(f.away, e.away_team) && Math.abs(new Date(f.ko) - new Date(e.commence_time)) < 86400000))
     .sort((a, b) => new Date(a.commence_time) - new Date(b.commence_time));
-  // default: the next 10 Premier League games
-  const pl = list.filter(e => e.comp === 'PL').slice(0, 10).map(e => e.id);
-  NW = { next: ev.next, list, on: new Set(pl) };
+  // default: the next weekend's Fri/Sat/Sun Premier League games by UK date (not Monday), topped up with Saints/Boro to 10
+  const first = list.find(e => e.comp === 'PL'), weekend = [];
+  if (first) {
+    const start = new Date(first.commence_time).getTime(), end = start + 3.5 * 86400000;
+    for (const e of list) {
+      const t = new Date(e.commence_time).getTime();
+      if (t < start || t > end || !/Fri|Sat|Sun/.test(ukDay(e.commence_time))) continue;
+      if (e.comp === 'PL') weekend.push(e);
+    }
+    for (const e of list) if (weekend.length < 10 && e.comp === 'Champ' && /Fri|Sat|Sun/.test(ukDay(e.commence_time)) && new Date(e.commence_time) <= new Date(start + 3.5 * 86400000)) weekend.push(e);
+  }
+  NW = { next: ev.next, list, on: new Set(weekend.slice(0, 10).map(e => e.id)) };
   drawNewWeek();
 }
 function drawNewWeek() {
@@ -1093,16 +1104,16 @@ function drawNewWeek() {
   const pending = open && S.revealed ? (S.fixtures || []).filter(f => !(isNum(f.rh) && isNum(f.ra))).length : 0;
   let day = '';
   const rows = list.map(e => {
-    const d = new Date(e.commence_time).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
+    const d = new Date(e.commence_time).toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'short' }) + ' (UK)';
     const head = d !== day ? `<div class="muted small" style="margin:10px 0 2px;font-weight:700">${esc((day = d))}</div>` : '';
     const sel = on.has(e.id);
     return head + `<div class="nwrow ${sel ? 'on' : ''}"><label><input type="checkbox" ${sel ? 'checked' : ''} onchange="nwToggle('${e.id}')">
-      <b>${esc(toCode(e.home_team))}</b> v <b>${esc(toCode(e.away_team))}</b> <span class="muted small">${esc(fmtT(e.commence_time))}${e.comp === 'Champ' ? ' · Champ' : ''}</span></label>
+      <b>${esc(toCode(e.home_team))}</b> v <b>${esc(toCode(e.away_team))}</b> <span class="muted small">${esc(ukTime(e.commence_time))} UK · ${esc(fmtT(e.commence_time))} here${e.comp === 'Champ' ? ' · Champ' : ''}</span></label>
       ${sel ? `<span class="sut">${scoreIn(e.id, 'h', e.sh)}–${scoreIn(e.id, 'a', e.sa)}${srcSel(e.id, e.src || (e.comp === 'Champ' ? 'Copilot' : 'Sutton'))}</span>` : ''}</div>`;
   }).join('');
   $app.innerHTML = `<a class="muted" href="#about">‹ Back</a>
     <div class="card"><b>Week ${next}</b> <span class="muted small">· ${on.size} game${on.size === 1 ? '' : 's'} ticked</span>
-    <div class="muted small" style="margin:4px 0 6px">Tick the games, add Sutton's scores if you have them (you can add them later from the About tab), then open the week.</div>
+    <div class="muted small" style="margin:4px 0 6px">Fri–Sun Premier League games (UK dates) are ticked to start with, topped up with Saints or Boro. Tick the games, add Sutton's scores if you have them (you can add them later from the About tab), then open the week.</div>
     ${rows || '<div class="muted">No games found in the next 10 days.</div>'}</div>
     ${open ? `<div class="notice">Opening Week ${next} closes Week ${S.round}.${pending ? ` ${pending} game${pending === 1 ? '' : 's'} there still need${pending === 1 ? 's' : ''} a final score; ${pending === 1 ? 'it' : 'they'}'ll still be filled in automatically.` : ''}</div>` : ''}
     <button class="btn" style="width:100%;margin:6px 0 24px" ${on.size ? '' : 'disabled'} onclick="nwOpen()">Open Week ${next} with ${on.size} games</button>`;
