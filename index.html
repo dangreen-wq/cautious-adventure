@@ -166,6 +166,11 @@ const fmt = iso => new Date(iso).toLocaleString(undefined,{weekday:'short',day:'
 const fmtT = iso => new Date(iso).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
 const isNum = v => typeof v === 'number' && !isNaN(v);
 
+/* Polling: only while the page is on screen, and slowly unless a game is in play (each call is a flow run) */
+let lastLoad = Date.now();
+function poll(fn, ms) { return setInterval(() => { if (document.visibilityState === 'visible') { lastLoad = Date.now(); fn(); } }, ms); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S && Date.now() - lastLoad > 120000 && VIEW !== 'chat') { lastLoad = Date.now(); load(); } });
+const anyLive = D => (D.fixtures || []).some(f => { const e = (Date.now() - new Date(f.ko)) / 60000; return e > -5 && (f.fin === false ? e < 300 : e < 125) && f.fin !== true; });
 /* ===== API ===== */
 async function api(action, extra = {}) {
   if (DEMO) return mockApi(action, extra);
@@ -311,7 +316,7 @@ function renderSubmitted() {
   $bar.innerHTML = locked
     ? `<button class="btn ghost" onclick="load()">Refresh</button>`
     : `<button class="btn ghost" onclick="startEdit()">Edit picks</button>`;
-  refreshTimer = setInterval(load, 60000);
+  refreshTimer = poll(load, 300000);
 }
 function startEdit(){ editing = true; draft = clone(S.mine); renderPicker(); window.scrollTo(0,0); }
 
@@ -547,7 +552,7 @@ const WC = { round: null, snaps: null, fetched: 0, html: '' };
 const WC_COL = { Dan: '#257de0', Gunnar: '#f47230', Nick: '#00b894', Sutton: '#f2a600', 'The Bookie': '#ee7fac' };
 async function drawWinChart(D, players, winNow) {
   const round = D.round || S.round;
-  if (WC.round !== round || Date.now() - WC.fetched > 300000) {
+  if (WC.round !== round || Date.now() - WC.fetched > 900000) {
     try { const r = DEMO ? { snaps: [] } : await api('history', { round: String(round) }); WC.snaps = r.snaps || []; WC.round = round; WC.fetched = Date.now(); }
     catch (e) { if (!WC.snaps) WC.snaps = []; }
   }
@@ -704,7 +709,7 @@ function renderReveal(D = S, ro = false) {
   $bar.hidden = true;
   const now = new Date(), hhmm = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   $app.insertAdjacentHTML('afterbegin', `<div class="upd" onclick="load()">Updated ${hhmm} · tap to refresh</div>`);
-  if (!resultEdit) refreshTimer = setInterval(load, 60000);
+  if (!resultEdit) refreshTimer = poll(load, anyLive(D) ? 90000 : 600000);
   // Store the Bookie's picks once, so the season page can show who beat him
   const bk = players.find(p => p.name === BOOKIE);
   if (bk && !bookieSent && !DEMO && !S.viewer) { bookieSent = true; api('bookie', { scores: { ...bk.scores, odds: Object.fromEntries(D.fixtures.filter(f => f.oh && f.od && f.oa).map(f => [f.id, [f.oh, f.od, f.oa]])) } }).catch(() => { bookieSent = false; }); }
@@ -1034,7 +1039,7 @@ async function renderChat() {
   if (S && S.viewer) $bar.hidden = true; else {
   $bar.hidden = false;
   $bar.innerHTML = `<div class="chatbar"><input id="msg" maxlength="500" placeholder="Say something about Week ${CHAT.round}…" autocomplete="off" onkeydown="if(event.key==='Enter')sendMsg()"><button class="btn" onclick="sendMsg()">Send</button></div>`; }
-  refreshTimer = setInterval(async () => { try { CHAT = await api('chat'); if (VIEW === 'chat') drawChat(); } catch (e) {} }, 30000);
+  refreshTimer = poll(async () => { try { CHAT = await api('chat'); if (VIEW === 'chat') drawChat(); } catch (e) {} }, 60000);
 }
 function drawChat() {
   const groups = {};
