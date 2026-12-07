@@ -1181,19 +1181,21 @@ const MARKETS = [
 ];
 let SIDES = null, sideAutoTried = false, sideOther = {}, sideSel = {};
 const sideKey = s => String(s || '').trim().toLowerCase();
-function sideState() {
+const SIDE_SWITCH = Date.parse('2026-12-07T19:30:00Z');
+function sideState() {                                     // each cup runs in its own order: its next pick opens as soon as the previous one is in
   const all = (SIDES && SIDES.picks) || [];
   const draftP = all.filter(p => (p.seq || 0) > 0).sort((a, b) => a.seq - b.seq);
-  const n = draftP.length, round = Math.min(3, Math.floor(n / 6));          // 0,1,2 = round being picked; 3 = done
-  const byTime = draftP.slice().sort((a, b) => new Date(a.at) - new Date(b.at));
-  const rStart = round === 0 ? SIDES.start : (byTime[round * 6 - 1] || {}).at || SIDES.start;
-  const due = new Date(Math.min(new Date(rStart).getTime() + SIDE_TURN_H * 3600000, new Date(SIDES.deadline).getTime()));
+  const n = draftP.length, dl = new Date(SIDES.deadline).getTime();
   const inM = m => draftP.filter(p => +p.m === m);
-  const open = round < 3 ? MARKETS.map((_, m) => m).filter(m => inM(m).length === round) : [];   // markets still waiting this round
-  return { all, draftP, n, round, done: n >= 18, due, open, inM,
-           who: m => SIDE_ORDER[m * 3 + round],
-           started: Date.now() >= new Date(SIDES.start).getTime(),
-           overdue: n < 18 && Date.now() > due.getTime() };
+  const k = m => Math.min(3, inM(m).length);
+  const due = m => { const ps = inM(m).slice().sort((a, b) => new Date(a.at) - new Date(b.at));
+    const from = ps.length ? Math.max(new Date(ps[ps.length - 1].at).getTime(), SIDE_SWITCH) : new Date(SIDES.start).getTime();   // turns opened before the switch to per-cup turns start their clock at the switch
+    return new Date(Math.min(Math.max(from, new Date(SIDES.start).getTime()) + SIDE_TURN_H * 3600000, dl)); };
+  const open = MARKETS.map((_, m) => m).filter(m => k(m) < 3);
+  const started = Date.now() >= new Date(SIDES.start).getTime();
+  return { all, draftP, n, done: n >= 18, open, inM, k, due, started,
+           who: m => SIDE_ORDER[m * 3 + k(m)],
+           late: open.filter(m => Date.now() > due(m).getTime()) };
 }
 function takenIn(m) { return new Set(sideState().inM(m).map(p => sideKey(p.pick))); }
 function leftFmt(ms) { if (ms <= 0) return 'time up'; const h = Math.floor(ms / 3600000), mi = Math.floor(ms % 3600000 / 60000); return h ? `${h}h ${mi}m` : `${mi}m`; }
@@ -1202,9 +1204,9 @@ async function renderSides() {
   if (!SIDES) $app.innerHTML = `<img class="banner" src="${SIDES_BANNER}" alt="Side Cups"><div class="spin">Loading…</div>`;
   try { SIDES = await api('sides'); } catch (e) { if (!SIDES) { $app.innerHTML = `<div class="notice bad">Couldn't load Sides (${esc(e.message)}).</div>`; return; } }
   const st = sideState();
-  if (st.overdue && st.started && !sideAutoTried) {        // whoever opens the app first makes the late picks
+  if (st.late.length && st.started && !sideAutoTried) {     // whoever opens the app first makes the late picks
     sideAutoTried = true;
-    for (const m of st.open) { const t = takenIn(m), pick = MARKETS[m].rank.find(o => !t.has(sideKey(o)));
+    for (const m of st.late) { const t = takenIn(m), pick = MARKETS[m].rank.find(o => !t.has(sideKey(o)));
       try { await api('sidepick', { market: String(m), pick, auto: true }); } catch (e) {} }
     try { SIDES = await api('sides'); } catch (e) {}
   }
@@ -1217,13 +1219,13 @@ function drawSides() {
   const score = { Dan: 0, Nick: 0, Gunnar: 0 };
   res.forEach(r => { const w = st.draftP.filter(p => +p.m === +r.m && sideKey(p.pick) === sideKey(r.pick)); w.forEach(p => score[p.p] += 1 / w.length); });
   let html = `<img class="banner" src="${SIDES_BANNER}" alt="Side Cups">`;
-  if (!st.started) html += `<div class="notice">Round 1 opens ${esc(fmt(SIDES.start))}. Everyone makes two picks per round, at the same time.</div>`;
+  if (!st.started) html += `<div class="notice">The draft opens ${esc(fmt(SIDES.start))}. Each cup has a 1st, 2nd and 3rd pick, and its next pick opens as soon as the one before is in.</div>`;
   else if (st.done) html += `<div class="notice ok">Draft complete. Now we wait for May.</div>`;
   else {
-    const waiting = [...new Set(st.open.map(m => st.who(m)))];
-    html += `<div class="notice ${st.overdue ? 'warn' : ''}"><b>Round ${st.round + 1} of 3</b> · ${st.overdue ? 'time up, auto-picking' : leftFmt(st.due - Date.now()) + ' left'}<br><span class="small">Waiting on ${esc(waiting.join(', '))}</span></div>`;
+    const ord = ['1st', '2nd', '3rd'];
+    html += `<div class="notice ${st.late.length ? 'warn' : ''}"><b>Up now</b>${st.open.map(m => `<br><span class="small">${esc(st.who(m))} · ${esc(MARKETS[m].name)} ${ord[st.k(m)]} pick · ${st.late.includes(m) ? 'time up, auto-picking' : leftFmt(st.due(m) - Date.now()) + ' left'}</span>`).join('')}</div>`;
     mine.forEach(m => { const mk = MARKETS[m], t = takenIn(m), oth = sideOther[m], sel = sideSel[m] || '';
-      html += `<div class="card"><div class="meta"><span><b>Your pick</b> · ${esc(mk.name)}</span><span>${st.inM(m).length ? 'taken: ' + esc(st.inM(m).map(p => p.pick).join(', ')) : ''}</span></div>
+      html += `<div class="card"><div class="meta"><span><b>Your pick</b> · ${esc(mk.name)}</span><span>${['1st','2nd','3rd'][st.k(m)]} pick · ${leftFmt(st.due(m) - Date.now())} left${st.inM(m).length ? ' · taken: ' + esc(st.inM(m).map(p => p.pick).join(', ')) : ''}</span></div>
         <select id="sidesel${m}" class="ssrc" style="width:100%;height:46px;font-size:17px;margin:4px 0 8px" onchange="sideSel[${m}]=this.value;sideOther[${m}]=this.value==='__other';drawSides()">
           <option value="">Choose…</option>${mk.opts.map(o => `<option value="${esc(o)}" ${t.has(sideKey(o)) ? 'disabled' : ''} ${sel === o ? 'selected' : ''}>${esc(o)}${t.has(sideKey(o)) ? ' (taken)' : ''}</option>`).join('')}
           ${mk.other ? `<option value="__other" ${oth ? 'selected' : ''}>Someone else…</option>` : ''}</select>
@@ -1238,7 +1240,7 @@ function drawSides() {
     const slots = SIDE_ORDER.slice(i * 3, i * 3 + 3);
     html += `<div class="card"><div class="meta"><span><b style="color:var(--text)">${i + 1}. ${esc(m.name)}</b></span><span>${r ? 'Settled' : 'Settles ' + esc(m.settles)}</span></div>${
       slots.map((who, k) => { const p = ps[k]; const win = p && r && sideKey(p.pick) === sideKey(r.pick);
-        return `<div class="line"><span>${avatar(who)}${esc(who)}</span><span class="${win ? 'pl up' : p ? 'score' : 'muted'}">${p ? esc(p.pick) + (p.auto ? ' <span class="tag">auto</span>' : '') + (win ? ' ✓' : '') : (k === st.round && st.started && !st.done ? 'picking…' : '–')}</span></div>`; }).join('')}
+        return `<div class="line"><span>${avatar(who)}${esc(who)}</span><span class="${win ? 'pl up' : p ? 'score' : 'muted'}">${p ? esc(p.pick) + (p.auto ? ' <span class="tag">auto</span>' : '') + (win ? ' ✓' : '') : (k === st.k(i) && st.started && !st.done ? 'picking…' : '–')}</span></div>`; }).join('')}
       ${b ? `<div class="line"><span>${avatar(BOOKIE)}The Bookie</span><span class="muted">${esc(b.pick)}</span></div>` : ''}
       ${r ? `<div class="muted small" style="margin-top:4px">Result: ${esc(r.pick)}</div>` : ''}</div>`;
   });
@@ -1281,8 +1283,8 @@ function renderAbout() {
     <p><b>EV %</b> shows how good your picks were before a ball was kicked: 100% means as good as the Bookie's. <b>% to win</b> is your live chance of winning the week, worked out from the scores so far and the odds for what's left. The chart at the top of the week tracks it, using the scores saved every 15 minutes while games are on. The match minute on live games is worked out from the kick-off time, as the scores feed has no clock, so it can drift a little with stoppage time and goes blank if a kick-off is delayed.</p>
     <h3>Side Cups</h3>
     <p>Six season-long markets, just for Dan, Nick and Gunnar: Premier League winner, first relegated, next manager to leave, Championship winner, Golden Boot and FA Cup winner.</p>
-    <p><b>The draft.</b> Three rounds, and in each round all three of you pick at the same time: two picks each, one in each of two markets. Every market has a 1st, 2nd and 3rd pick, and the order rotates (drawn at random), so everyone gets first pick in two markets, second in two and third in two. Round 1 is everyone's first picks, round 2 the seconds, round 3 the thirds, so you're filling in the blanks behind each other. Nobody can take something already picked in that market, and picks show as soon as they're made.</p>
-    <p><b>24 hours a round.</b> The next round opens as soon as all six picks are in. If time runs out, the app picks the favourite still available for anyone who hasn't picked. Everything closes by Sunday 20 December, 23:59 UK time.</p>
+    <p><b>The draft.</b> Every market has a 1st, 2nd and 3rd pick, and the order rotates (drawn at random), so everyone gets first pick in two markets, second in two and third in two. Each market runs on its own: its 2nd pick opens as soon as the 1st is in, and its 3rd as soon as the 2nd is in, so you never wait on a market you're not in. Nobody can take something already picked in that market, and picks show as soon as they're made.</p>
+    <p><b>24 hours a pick.</b> Your clock in a market starts when it becomes your turn there, and you get an email (Dan a push) when it does. If time runs out, the app picks the favourite still available. Everything closes by Sunday 20 December, 23:59 UK time.</p>
     <p><b>Scoring.</b> 1 point per market; most points wins. If nobody's pick wins a market outright, the best-placed pick takes it: highest finish for the two league winners, earliest down (or lowest finish) for first relegated, most Premier League goals for the Golden Boot, furthest run for the FA Cup. A dead heat splits the point.</p>
     <p><b>Next manager to leave</b> means the first Premier League manager to leave his job after the draft closes, for any reason: sacked, mutual consent or quitting under the pressure. If nobody's pick is next out, nobody scores it. If a picked manager goes before the draft closes, that player picks again.</p>
     <p><b>First relegated</b> means the first club mathematically down. If two go down the same day, the lower-placed club counts.</p>
