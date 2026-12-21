@@ -1189,6 +1189,7 @@ const MARKETS = [
 let SIDES = null, sideAutoTried = false, sideOther = {}, sideSel = {};
 const sideKey = s => String(s || '').trim().toLowerCase();
 const SIDE_SWITCH = Date.parse('2026-12-07T19:30:00Z');
+const SIDE_RERUN_UNTIL = { mgr2: '2026-12-22T05:30:00Z' };   // after O'Neil went: 24h to change picks
 function sideState() {                                     // each cup runs in its own order: its next pick opens as soon as the previous one is in
   const all = (SIDES && SIDES.picks) || [];
   const draftP = all.filter(p => (p.seq || 0) > 0).sort((a, b) => a.seq - b.seq);
@@ -1224,7 +1225,11 @@ function drawSides() {
   const mine = (!S.viewer && st.started && !st.done) ? st.open.filter(m => st.who(m) === me) : [];
   const res = st.all.filter(p => p.p === 'RESULT'), bk = st.all.filter(p => p.p === BOOKIE);
   const score = { Dan: 0, Nick: 0, Gunnar: 0 };
-  res.forEach(r => { const w = st.draftP.filter(p => +p.m === +r.m && sideKey(p.pick) === sideKey(r.pick)); w.forEach(p => score[p.p] += 1 / w.length); });
+  res.forEach(r => { const w = st.draftP.filter(p => String(p.m) === String(r.m) && sideKey(p.pick) === sideKey(r.pick)); w.forEach(p => score[p.p] += 1 / w.length); });
+  // Re-runs of "Next manager to leave": rounds mgr2, mgr3… (everyone picks again after each departure)
+  const reruns = [...new Set(st.all.filter(p => /^mgr\d+$/.test(p.m)).map(p => p.m))].sort((a, b) => +a.slice(3) - +b.slice(3));
+  const rerunPicks = m => st.all.filter(p => p.m === m && score.hasOwnProperty(p.p));
+  reruns.forEach(m => { const r = res.find(x => x.m === m); if (!r) return; const w = rerunPicks(m).filter(p => sideKey(p.pick) === sideKey(r.pick)); w.forEach(p => score[p.p] += 1 / w.length); });
   let html = `<img class="banner" src="${SIDES_BANNER}" alt="Side Cups">`;
   if (!st.started) html += `<div class="notice">The draft opens ${esc(fmt(SIDES.start))}. Each cup has a 1st, 2nd and 3rd pick, and its next pick opens as soon as the one before is in.</div>`;
   else if (st.done) html += `<div class="notice ok">Draft complete. Now we wait for May.</div>`;
@@ -1240,7 +1245,7 @@ function drawSides() {
         <button class="btn" onclick="sidePick(${m})">Lock it in</button></div>`; });
     if (mine.length) html += `<div class="muted small" style="margin:-4px 2px 8px">No take-backs once it's in.</div>`;
   }
-  html += `<div class="card"><div class="meta"><span>Table</span><span>${res.length} of 6 settled</span></div><table class="lb">${
+  html += `<div class="card"><div class="meta"><span>Table</span><span>${res.length} of ${6 + reruns.length} settled</span></div><table class="lb">${
     Object.entries(score).sort((a, b) => b[1] - a[1]).map(([p, v], i) => `<tr><td>${i + 1}</td><td>${avatar(p)}<b>${esc(p)}</b></td><td class="r big">${+v.toFixed(2)}</td></tr>`).join('')}</table></div>`;
   MARKETS.forEach((m, i) => {
     const ps = st.draftP.filter(p => +p.m === i), r = res.find(x => +x.m === i), b = bk.find(x => +x.m === i);
@@ -1249,6 +1254,13 @@ function drawSides() {
       slots.map((who, k) => { const p = ps[k]; const win = p && r && sideKey(p.pick) === sideKey(r.pick);
         return `<div class="line"><span>${avatar(who)}${esc(who)}</span><span class="${win ? 'pl up' : p ? 'score' : 'muted'}">${p ? esc(p.pick) + (p.auto ? ' <span class="tag">auto</span>' : '') + (win ? ' ✓' : '') : (k === st.k(i) && st.started && !st.done ? 'picking…' : '–')}</span></div>`; }).join('')}
       ${b ? `<div class="line"><span>${avatar(BOOKIE)}The Bookie</span><span class="muted">${esc(b.pick)}</span></div>` : ''}
+      ${r ? `<div class="muted small" style="margin-top:4px">Result: ${esc(r.pick)}</div>` : ''}</div>`;
+  });
+  reruns.forEach(m => {
+    const n = +m.slice(3), ps = rerunPicks(m), r = res.find(x => x.m === m), until = SIDE_RERUN_UNTIL[m];
+    html += `<div class="card"><div class="meta"><span><b style="color:var(--text)">3. Next manager to leave · round ${n}</b></span><span>${r ? 'Settled' : until && Date.now() < Date.parse(until) ? 'Changes until ' + esc(fmt(until)) : 'Settles any time'}</span></div>${
+      ['Dan', 'Nick', 'Gunnar'].map(who => { const p = ps.find(x => x.p === who), win = p && r && sideKey(p.pick) === sideKey(r.pick);
+        return `<div class="line"><span>${avatar(who)}${esc(who)}</span><span class="${win ? 'pl up' : p ? 'score' : 'muted'}">${p ? esc(p.pick) + (win ? ' ✓' : '') : 'picking…'}</span></div>`; }).join('')}
       ${r ? `<div class="muted small" style="margin-top:4px">Result: ${esc(r.pick)}</div>` : ''}</div>`;
   });
   html += `<div class="muted small" style="margin:4px 2px 12px">Pick order was drawn at random. Rules are under About.</div>`;
@@ -1293,7 +1305,7 @@ function renderAbout() {
     <p><b>The draft.</b> Every market has a 1st, 2nd and 3rd pick, and the order rotates (drawn at random), so everyone gets first pick in two markets, second in two and third in two. Each market runs on its own: its 2nd pick opens as soon as the 1st is in, and its 3rd as soon as the 2nd is in, so you never wait on a market you're not in. Nobody can take something already picked in that market, and picks show as soon as they're made.</p>
     <p><b>24 hours a pick.</b> Your clock in a market starts when it becomes your turn there, and you get an email (Dan a push) when it does. If time runs out, the app picks the favourite still available. Everything closes by Sunday 20 December, 23:59 UK time.</p>
     <p><b>Scoring.</b> 1 point per market; most points wins. If nobody's pick wins a market outright, the best-placed pick takes it: highest finish for the two league winners, earliest down (or lowest finish) for first relegated, most Premier League goals for the Golden Boot, furthest run for the FA Cup. A dead heat splits the point.</p>
-    <p><b>Next manager to leave</b> means the first Premier League manager to leave his job after the draft closes, for any reason: sacked, mutual consent or quitting under the pressure. If nobody's pick is next out, nobody scores it. If a picked manager goes before the draft closes, that player picks again.</p>
+    <p><b>Next manager to leave</b> means the first Premier League manager to leave his job after the draft closes, for any reason: sacked, mutual consent or quitting under the pressure. If nobody's pick is next out, nobody scores it. If a picked manager goes before the draft closes, that player picks again. Once a manager goes, the market runs again for the next one out: whoever's manager went picks again, and everyone else can keep or change their pick for 24 hours.</p>
     <p><b>First relegated</b> means the first club mathematically down. If two go down the same day, the lower-placed club counts.</p>
     <p>Once the draft's done, <b>The Bookie</b> gets the favourite in each market for comparison. It doesn't score.</p>
     <h3>Live scores</h3>
