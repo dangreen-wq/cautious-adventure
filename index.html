@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#f3f4f6">
-<title>TGO Football Sheet</title><!-- build 2026-12-08 -->
+<title>TGO Football Sheet</title><!-- build 2026-12-23 -->
 <style>
   :root{
     --bg:#f3f4f6; --card:#ffffff; --card2:#eceef2; --line:#cfd4dc;
@@ -743,7 +743,7 @@ async function saveResult() {
 function seasonWeeks(D) {
   return (D.rounds || []).map(r => {
     const fx = (D.fixtures || []).filter(f => f.round === r.no);
-    const picks = (D.picks || []).filter(p => p.round === r.no).map(p => ({ name: p.player, scores: p.scores || {} }));
+    const picks = (D.picks || []).filter(p => p.round === r.no).map(p => ({ name: p.player, scores: p.scores || {}, at: p.at || null }));
     picks.push({ name: 'Sutton', scores: Object.fromEntries(fx.map(f => [f.id, isNum(f.sh) && isNum(f.sa) ? [f.sh, f.sa] : null])) });
     const score = sc => { let t = 0, e = 0, rr = 0; for (const f of fx) { const res = isNum(f.rh) && isNum(f.ra) ? [f.rh, f.ra] : null; const v = pts(sc[f.id], res); if (v !== null) { t += v; if (v === POINTS.exact) e++; else if (v === POINTS.result) rr++; } } return { pts: t, exact: e, res: rr }; };
     const res = picks.map(p => ({ name: p.name, ...score(p.scores) }));
